@@ -70,6 +70,29 @@ def boot_image(fd, ramdisk=b'payload'):
 
 
 class BootTemplate(unittest.TestCase):
+    def test_boot_shim_accepts_fd_size_or_full_span(self):
+        def fake_tool(name, _hint=None):
+            return name
+
+        def fake_run(command, **_kwargs):
+            if command[0] == 'llvm-objcopy':
+                shim = bytearray(64)
+                struct.pack_into('<QQ', shim, 8, 0x80000000, 0x300000)
+                shim[56:60] = b'ARM\x64'
+                Path(command[-1]).write_bytes(shim)
+            if command[0] == 'llvm-nm':
+                return '0000000000000040 _Payload\n'
+            return ''
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'BootShim').mkdir()
+            (root / 'BootShim/BootShim.S').write_text('')
+            with patch.object(bootimg, 'tool', side_effect=fake_tool), \
+                    patch.object(bootimg, 'run', side_effect=fake_run):
+                shim = bootimg.compile_shim(root, 0x80000000, 0x300000, True, root)
+        self.assertEqual(len(shim), 64)
+
     def test_template_boot_image_needs_no_external_device_tree(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

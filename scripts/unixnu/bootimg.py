@@ -37,8 +37,12 @@ def compile_shim(uefi, base, size, requires_header, scratch):
     offset = next((int(line.split()[0], 16) for line in symbols.splitlines() if line.endswith(' _Payload')), None)
     if offset != len(shim):
         raise Error('a literal pool or padding separates the _Payload label from the appended firmware volume')
-    if requires_header and (shim[56:60] != b'ARM\x64' or struct.unpack_from('<QQ', shim, 8) != (base, len(shim) + size)):
-        raise Error('the ARM64 image header does not describe the shim plus the firmware volume')
+    if requires_header:
+        image_base, image_size = struct.unpack_from('<QQ', shim, 8)
+        # Upstream Mu-Silicium reports the FD span in image_size. Board-patched
+        # shims that update the header after appending report the full span.
+        if shim[56:60] != b'ARM\x64' or image_base != base or image_size not in (size, len(shim) + size):
+            raise Error('the ARM64 image header does not describe the shim plus the firmware volume')
     return shim
 
 
