@@ -1,6 +1,7 @@
 """Native-only kernel staging must not fetch or prelink the original kernelcache."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import struct
 import sys
@@ -16,6 +17,52 @@ from unixnu.util import Error
 
 
 class NativeKernelTests(unittest.TestCase):
+    def test_linux_toolchain_uses_bundled_shims_without_root_install(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            toolchain = root / 'toolchain'
+            for relative in (
+                'llvm/bin/clang',
+                'CommandLineTools/usr/bin/ld',
+                'CommandLineTools/usr/bin/xnu-host-cc',
+                'CommandLineTools/usr/libexec/migcom',
+                'XcodeDefault.xctoolchain/usr/bin/iig',
+                'bin/lzfse',
+            ):
+                path = toolchain / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            ctx = SimpleNamespace(
+                tree=root / 'tree',
+                board={'arch': {'name': 'arm64e'}, 'os': {'ios_version': '27.0'}},
+            )
+            with patch.dict(os.environ, {'UNIXNU_TOOLCHAIN': str(toolchain)}, clear=False):
+                env = kernel.linux_env(ctx)
+            scripts = Path(__file__).resolve().parents[1] / 'linux'
+            self.assertEqual(Path(env['UNIXNU_XCRUN']), scripts / 'xcrun')
+            self.assertEqual(Path(env['UNIXNU_PLUTIL']), scripts / 'plutil')
+            self.assertEqual(Path(env['UNIXNU_CODESIGN']), scripts / 'codesign')
+            self.assertIn(
+                str(toolchain / 'CommandLineTools/usr/libdispatch/lib'),
+                env['LD_LIBRARY_PATH'].split(os.pathsep),
+            )
+
+    def test_reused_compile_records_use_the_configured_linux_compiler(self):
+        with tempfile.TemporaryDirectory() as directory:
+            obj_dir = Path(directory) / 'ios-obj'
+            record = obj_dir / 'DEVELOPMENT_ARM64_BCM2837' / 'iokit' / 'platform.cpo.json'
+            record.parent.mkdir(parents=True)
+            record.write_text(json.dumps(
+                {'arguments': ['/opt/unixnu-linux/llvm/bin/clang-24', '-c', 'platform.cpp']}
+            ) + ',\n')
+            compiler = Path(directory) / 'toolchain/llvm/bin/clang'
+
+            kernel.normalize_linux_compile_records(obj_dir, compiler)
+
+            repaired = json.loads(record.read_text().strip().rstrip(','))
+            self.assertEqual(repaired['arguments'][0], str(compiler))
+            self.assertTrue(record.read_text().rstrip().endswith(','))
+
     def test_prelink_failure_preserves_previous_output_and_keeps_diagnostics(self):
         self.check_prelink_publication(fail=True)
 

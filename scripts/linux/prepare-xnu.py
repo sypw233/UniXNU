@@ -53,6 +53,42 @@ def info(message):
 
 
 def rewrite_sources():
+    doconf = XNU / 'SETUP/config/doconf'
+    tcsh = shutil.which('tcsh')
+    if tcsh and doconf.is_file() and not Path('/bin/csh').exists():
+        text = doconf.read_text()
+        if text.startswith('#!/bin/csh -f\n'):
+            doconf.write_text(text.replace('#!/bin/csh -f\n', f'#!{tcsh} -f\n', 1))
+            info(f'patched SETUP/config/doconf: use {tcsh} instead of /bin/csh')
+
+    xcrun = os.environ.get('UNIXNU_XCRUN', '/usr/bin/xcrun')
+    plutil = os.environ.get('UNIXNU_PLUTIL', '/usr/bin/plutil')
+    codesign = os.environ.get('UNIXNU_CODESIGN', '/usr/bin/codesign')
+    replacements = {
+        '/usr/bin/xcrun': xcrun,
+        '/usr/bin/plutil': plutil,
+        '/usr/bin/codesign': codesign,
+    }
+    replacements = {old: new for old, new in replacements.items() if old != new}
+    if replacements:
+        for relative in (
+            'tools/xcrun_cache.sh',
+            'tools/tests/Makefile.common',
+            'tests/Makefile',
+            'makedefs/MakeInc.cmd',
+        ):
+            source = XNU / relative
+            if not source.is_file():
+                continue
+            text = source.read_text()
+            updated = text
+            for old, new in replacements.items():
+                updated = updated.replace(old, new)
+            if updated != text:
+                source.write_text(updated)
+                used = ', '.join(f'{old} -> {new}' for old, new in replacements.items() if old in text)
+                info(f'patched {relative}: {used}')
+
     # bsd/kern/makesyscalls.sh writes `\(sy_call_t *\)` inside an awk string. BSD awk and gawk drop the unknown
     # escape; Debian's default mawk keeps the backslash, and init_sysent.c does not compile. The escape is bogus
     # either way: remove it, and any generated file that carries it.

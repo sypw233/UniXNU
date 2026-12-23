@@ -107,8 +107,20 @@ def linux_env(ctx):
     """
     toolchain = Path(os.environ.get('UNIXNU_TOOLCHAIN', '/opt/unixnu-linux'))
     clt, xctoolchain = toolchain / 'CommandLineTools/usr', toolchain / 'XcodeDefault.xctoolchain/usr'
+    linux_shims = Path(__file__).resolve().parents[2] / 'scripts/linux'
+    bundled_xcrun = linux_shims / 'xcrun'
+    xcrun = Path(os.environ.get('UNIXNU_XCRUN', '/usr/bin/xcrun'))
+    if not xcrun.is_file() and bundled_xcrun.is_file():
+        xcrun = bundled_xcrun
+    bundled_plutil, bundled_codesign = linux_shims / 'plutil', linux_shims / 'codesign'
+    plutil = Path(os.environ.get('UNIXNU_PLUTIL', '/usr/bin/plutil'))
+    if not plutil.is_file() and bundled_plutil.is_file():
+        plutil = bundled_plutil
+    codesign = Path(os.environ.get('UNIXNU_CODESIGN', '/usr/bin/codesign'))
+    if not codesign.is_file() and bundled_codesign.is_file():
+        codesign = bundled_codesign
     for path in (toolchain / 'llvm/bin/clang', clt / 'bin/ld', clt / 'bin/xnu-host-cc', clt / 'libexec/migcom',
-                 xctoolchain / 'bin/iig', Path('/usr/bin/xcrun'), toolchain / 'bin/lzfse'):
+                 xctoolchain / 'bin/iig', xcrun, plutil, codesign, toolchain / 'bin/lzfse'):
         if not path.exists():
             raise Error(f'{path} missing; run "sudo scripts/linux/setup-toolchain.py {toolchain}"')
     fakeroot = ctx.tree / '.cache/fakeroot'
@@ -117,14 +129,47 @@ def linux_env(ctx):
     flags = '-mllvm -disable-atexit-based-global-dtor-lowering'
     if arch == 'arm64e':
         flags += ' -fptrauth-function-pointer-type-discrimination'
-    return {'PATH': os.pathsep.join([str(clt / 'bin'), str(toolchain / 'bin'), os.environ.get('PATH', '')]),
+    shim_paths = dict.fromkeys(str(path.parent) for path in (xcrun, plutil, codesign))
+    runtime_libs = [toolchain / 'CommandLineTools/usr/libdispatch/lib', toolchain / 'llvm/lib']
+    return {'PATH': os.pathsep.join([str(clt / 'bin'), str(toolchain / 'bin'), *shim_paths,
+                                     os.environ.get('PATH', '')]),
             'LC_ALL': 'C', 'CLT_PREFIX': str(clt), 'XCTOOLCHAIN_PREFIX': str(xctoolchain),
             'XNU_TOOLCHAIN_BIN': f'{clt / "bin"} {xctoolchain / "bin"}',
+            'LD_LIBRARY_PATH': os.pathsep.join(
+                [*(str(path) for path in runtime_libs), os.environ.get('LD_LIBRARY_PATH', '')]),
             'UNIXNU_SDKROOT': str(fakeroot), 'UNIXNU_SDK_VERSION': '17.0',
             'UNIXNU_PLATFORM_PATH': str(fakeroot / 'Platforms/iPhoneOS.platform'),
             'CROSS_CLANG': str(toolchain / 'llvm/bin/clang'), 'DARWIN_TRIPLE': f'{arch}-apple-ios{version}',
             'CROSS_EXTRA_FLAGS': flags,
+            'UNIXNU_XCRUN': str(xcrun),
+            'UNIXNU_PLUTIL': str(plutil),
+            'UNIXNU_CODESIGN': str(codesign),
             'CCC_OVERRIDE_OPTIONS': '# +-Wno-missing-designated-field-initializers +-Wno-unused-but-set-global'}
+
+
+def normalize_linux_compile_records(obj_dir, compiler):
+    """Point reused compile records at the configured Linux toolchain."""
+    changed = 0
+    for path in obj_dir.rglob('*.json'):
+        text = path.read_text()
+        try:
+            record = json.loads(text.strip().rstrip(','))
+        except (OSError, ValueError):
+            continue
+        arguments = record.get('arguments')
+        if not arguments or not isinstance(arguments[0], str):
+            continue
+        executable = Path(arguments[0])
+        if executable.name != 'clang' and not executable.name.startswith('clang-'):
+            continue
+        if executable == compiler:
+            continue
+        arguments[0] = str(compiler)
+        suffix = ',' if text.rstrip().endswith(',') else ''
+        path.write_text(json.dumps(record, separators=(',', ':')) + suffix + '\n')
+        changed += 1
+    if changed:
+        log(f'kernel: refreshed {changed} reused compile record(s) for {compiler}')
 
 
 def archive_plan(ctx):
@@ -278,10 +323,13 @@ def build(ctx, modules):
     env = dict(os.environ)
     # ar records each member's mtime; without this the archives change on every build and the release reference never hits its cache.
     env['ZERO_AR_DATE'] = '1'
+    env['UNIXNU_DEVICE'] = str(ctx.device)
     if platform.system() == 'Linux':
         for name in ('git', 'make', 'cmake', 'ninja', 'unifdef'):
             tool(name, 'run sudo scripts/linux/setup-toolchain.py')
         env.update(linux_env(ctx))
+        normalize_linux_compile_records(ctx.tree / 'build/xnu/ios-obj',
+                                       Path(env['CROSS_CLANG']))
     else:
         for name in ('git', 'make', 'clang', 'cmake', 'ninja', 'unifdef'):
             tool(name, 'brew install ' + name)
