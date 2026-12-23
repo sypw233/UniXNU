@@ -168,7 +168,7 @@ index e3c0911f..206fd50f 100644
 +		native_mobile_graphics_client_meta = (uintptr_t)client->getMetaClass();
 +		native_mobile_graphics_client_size = client->getMetaClass()->getClassSize();
 +		native_mobile_graphics_client_init = client->init();
-+		if (native_mobile_graphics_client_init) {
++		if (native_mobile_graphics_client_init && !OSDynamicCast(IOUserClient2022, client)) {
 +			IOExternalMethodArguments arguments = {};
 +			const uint32_t selectors[] = {90, 0x80000000U, ~0U};
 +			for (unsigned i = 0; i < 3; i++) {

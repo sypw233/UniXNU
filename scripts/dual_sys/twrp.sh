@@ -6,7 +6,13 @@ cd "$(dirname "$0")"
 
 stop() { echo "STOP: $*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || stop 'root recovery required'
-[ -n "$(getprop ro.twrp.version)" ] || stop 'TWRP required'
+if [ -z "$(getprop ro.twrp.version)" ]; then
+    [ "$(getprop ro.orangefox.boot)" = 1 ] &&
+    [ -n "$(getprop ro.orangefox.release.version)" ] &&
+    [ "$(getprop ro.product.device)" = peridot ] &&
+    [ "$(getprop ro.twrp.fastbootd)" = 0 ] &&
+    [ "$(getprop twrp.all.users.decrypted)" = true ] || stop 'decrypted peridot OrangeFox or TWRP required'
+fi
 [ "$(getprop sys.boot_completed)" != 1 ] || stop 'Android is running'
 for command in sha256sum cmp dd blockdev readlink sync umount; do
     command -v "$command" >/dev/null || stop "missing command: $command"

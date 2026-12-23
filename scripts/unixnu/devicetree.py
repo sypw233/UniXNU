@@ -217,6 +217,10 @@ def hardware_properties(entry, handles, base=0):
             properties.append((key, raw))
         elif key in U32:
             properties.append((key, struct.pack('<I', entry.scalar(key))))
+            # IOKit's AddPHandle indexes interrupt providers by AAPL,phandle.
+            # Keep the standard property for the native FDT-derived drivers.
+            if key == 'phandle' and '#interrupt-cells' in entry.properties:
+                properties.append(('AAPL,phandle', struct.pack('<I', entry.scalar(key))))
         elif key in U64:
             cells = entry.cells(key)
             if len(cells) not in (1, 2):
@@ -396,16 +400,30 @@ def generate(dtb, config, *, unique_chip_id=None, data=False, trust=False, addon
         chosen.append(('text-fixups', b''.join(value.encode() + b'\0' for value in payload['text_fixups'])))
     # [adt.chosen]: property tables by type, and any other key as a child node of /chosen (macOS: asmb, the local boot policy).
     chosen_table = platform.get('chosen', {})
+    auth_blob = chosen_table.get('bytes', {}).get('system-volume-auth-blob')
+    if auth_blob is not None:
+        try:
+            auth_bytes = bytes.fromhex(auth_blob)
+        except (TypeError, ValueError) as exc:
+            raise Error('system-volume-auth-blob must be hexadecimal') from exc
+        if len(auth_bytes) != 208 or auth_bytes[:16] != struct.pack('<4I', 2, 0, 1, 32):
+            raise Error('system-volume-auth-blob must be the 208-byte Apple root-hash payload')
     chosen += typed_properties({kind: value for kind, value in chosen_table.items() if kind in PROPERTY_TYPES})
-    for child, value in chosen_table.items():
-        if child not in PROPERTY_TYPES and not isinstance(value, dict):
+    child_nodes = {child: value for child, value in chosen_table.items() if child not in PROPERTY_TYPES}
+    for child, value in child_nodes.items():
+        if not isinstance(value, dict):
             raise Error(f'ADT node chosen: {child} is neither a property type nor a child node')
-    chosen_children = [platform_node(child, value) for child, value in chosen_table.items() if child not in PROPERTY_TYPES]
     mappings = [('PackedRAMDisk' if options.get('packed_data_ramdisk') else 'RAMDisk', bytes(16))] if data else []
     mappings += [('TrustCache', bytes(16))] if trust else []
     mappings += [('GpuAddon', bytes(16))] if addon else []
     mappings += [('RootPolicies', bytes(16))] if root_policies else []
-    children = [node('chosen', chosen, [node('memory-map', mappings), node('manifest-properties'), *chosen_children])]
+    # AppleImage4 expects /chosen/manifest-properties to exist even when no
+    # manifest properties are configured. A configured node replaces that
+    # empty placeholder instead of creating a second sibling with the same name.
+    chosen_children = [node('memory-map', mappings),
+                       platform_node('manifest-properties', child_nodes.pop('manifest-properties', {}))]
+    chosen_children += [platform_node(child, value) for child, value in child_nodes.items()]
+    children = [node('chosen', chosen, chosen_children)]
     cpus = next((entry for entry in root.children if entry.name == 'cpus'), None)
     if cpus is None:
         raise Error('Hardware DTS requires /cpus')

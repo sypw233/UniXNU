@@ -9,6 +9,8 @@
 Each rewrite checks whether it is still needed, so both modes can run on every build.
 """
 from pathlib import Path
+import json
+import os
 import shutil
 import subprocess
 import sys
@@ -109,8 +111,14 @@ def build_cc_kext():
     # kernel headers (Kernel.framework); inttypes.h, stdio.h and gethostuuid.h come from Libc and Libsyscall, as they
     # do from an SDK's usr/include.
     out = FAKEROOT / 'usr/local/lib/kernel/libcc_kext.a'
-    if out.is_file():
+    arch = os.environ.get('UNIXNU_XNU_ARCH', 'arm64')
+    ios_version = os.environ.get('UNIXNU_IOS_VERSION', '17.0')
+    identity = {'arch': arch, 'ios_version': ios_version}
+    stamp = out.with_suffix('.build.json')
+    if out.is_file() and stamp.is_file() and json.loads(stamp.read_text()) == identity:
         return
+    out.unlink(missing_ok=True)
+    stamp.unlink(missing_ok=True)
     src = ROOT / '.cache/linux'
     fetch(src / 'llvm-project', 'https://github.com/llvm/llvm-project', LLVM_COMMIT,
           'compiler-rt/lib/profile', 'compiler-rt/include/profile')
@@ -120,13 +128,14 @@ def build_cc_kext():
     objects.mkdir(parents=True, exist_ok=True)
     out.parent.mkdir(parents=True, exist_ok=True)
     for name in PROFILE_SOURCES:
-        subprocess.run(['xcrun', 'clang', '-target', 'arm64-apple-ios17.0', '-arch', 'arm64', '-isysroot', FAKEROOT,
+        subprocess.run(['xcrun', 'clang', '-target', f'{arch}-apple-ios{ios_version}', '-arch', arch, '-isysroot', FAKEROOT,
                         '-mkernel', '-DKERNEL_USE', '-O3', '-fPIC', '-w',
                         '-I', rt / 'include', '-I', FAKEROOT / 'System/Library/Frameworks/Kernel.framework/Headers',
                         '-idirafter', src / 'Libc/include', '-idirafter', XNU / 'libsyscall/wrappers',
                         '-c', rt / f'lib/profile/{name}.c', '-o', objects / f'{name}.o'], check=True)
     subprocess.run(['xcrun', 'libtool', '-static', '-o', out, *(objects / f'{n}.o' for n in PROFILE_SOURCES)],
                    check=True)
+    stamp.write_text(json.dumps(identity, sort_keys=True) + '\n')
     info(f'libcc_kext.a: {out}')
 
 

@@ -1,0 +1,19 @@
+diff --git a/bsd/kern/kern_newsysctl.c b/bsd/kern/kern_newsysctl.c
+--- a/bsd/kern/kern_newsysctl.c
++++ b/bsd/kern/kern_newsysctl.c
+@@ -2198,7 +2198,15 @@ sys_sysctlbyname(proc_t p, struct sysctlbyname_args *uap, __unused int32_t *retv
+ 	sysctl_create_user_req(&req, p, uap->old, oldlen, uap->new, newlen);
+ 
+ 	error = userland_sysctl(TRUE, name, namelen + 1, oid, CTL_MAXNAME, &req, &oldlen);
++	if (error == ENOENT) {
++		uint32_t trace_sysctl = 0;
++
++		if (PE_parse_boot_argn("trace_sysctl", &trace_sysctl,
++		    sizeof(trace_sysctl)) && trace_sysctl == 1) {
++			printf("[peridot-sysctl] pid=%d missing=%s\n", p->p_pid, name);
++		}
++	}
+ 
+ 	kfree_data(name, namelen + 1);
+ 
+ 	if ((error) && (error != ENOMEM)) {

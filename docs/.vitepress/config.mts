@@ -57,6 +57,7 @@ function taskSidebars(prefix: string, zh: boolean) {
       item('UEFI firmware integration', 'UEFI 固件集成', 'porting/uefi-firmware'),
       item('Platform and memory', '平台与内存', 'porting/platform'),
       item('Bring-up sequence', '启动验证顺序', 'porting/bring-up'),
+      item('Redmi Turbo 3 iOS 27 status', 'Redmi Turbo 3 iOS 27 进展', 'porting/peridot-ios27'),
     ]),
     group('2. Describe hardware', '2. 描述硬件', [
       item('Device tree', '设备树', 'porting/device-tree'),

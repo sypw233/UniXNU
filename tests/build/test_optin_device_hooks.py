@@ -44,7 +44,12 @@ class OptInDeviceHooksTests(unittest.TestCase):
             self.assertEqual(profiles.resolve_os(ctx, 'ipados-27.0.1-24A446'), 'ipados-27.0.1-24A446')
             self.assertEqual(profiles.resolve_os(ctx, 'macos-27.3-26C5035r'), 'macos-27.3-26C5035r')
             self.assertEqual(profiles.resolve_os(ctx, 'ios-27.0.1-24A446-v57ap'), 'ios-27.0.1-24A446-v57ap')
-            self.assertEqual(profiles.resolve_os(ctx, 'ios-27'), 'ios-27.0.1-24A446-v57ap')
+            # This branch ships the upstream ios-27.0.1-24A446 profile, so the short ios-27 name resolves there.
+            self.assertEqual(profiles.resolve_os(ctx, 'ios-27'), 'ios-27.0.1-24A446')
+            # A device-only OS version still falls back to the device repository.
+            (dev / 'os-profiles/ios-27.1.0-test').mkdir(parents=True)
+            (dev / 'os-profiles/ios-27.1.0-test/profile.toml').write_text('[os]\narch = "arm64e"\n')
+            self.assertEqual(profiles.resolve_os(ctx, 'ios-27.1'), 'ios-27.1.0-test')
 
             with mock.patch('unixnu.feeds.resolve_soc', return_value=SimpleNamespace(path=soc)):
                 loaded = profiles.load(ctx)

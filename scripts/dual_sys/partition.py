@@ -58,6 +58,13 @@ def block_path(value):
 def identity(adb):
     require(adb.shell('id -u') == '0', 'ADB must already run as root in recovery')
     twrp = adb.shell('getprop ro.twrp.version')
+    if not twrp and adb.shell('getprop ro.orangefox.boot') == '1':
+        version = adb.shell('getprop ro.orangefox.release.version')
+        require(version and adb.shell('getprop ro.product.device') == 'peridot'
+                and adb.shell('getprop ro.twrp.fastbootd') == '0'
+                and adb.shell('getprop twrp.all.users.decrypted') == 'true',
+                'expected decrypted peridot OrangeFox recovery')
+        twrp = 'OrangeFox ' + version
     require(twrp and adb.shell('getprop sys.boot_completed') != '1', 'boot a compatible TWRP recovery first')
     serial = adb.shell('getprop ro.serialno') or adb.shell('getprop ro.boot.serialno')
     require(serial, 'recovery did not report a hardware serial')

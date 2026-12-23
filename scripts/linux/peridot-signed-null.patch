@@ -1,0 +1,470 @@
+--- a/libkern/os/base.h
++++ b/libkern/os/base.h
+@@ -355,10 +355,29 @@
+ #if __has_feature(ptrauth_calls)
+ #include <ptrauth.h>
+ #define OS_PTRAUTH_SIGNED_PTR(type) __ptrauth(ptrauth_key_process_independent_data, 1, ptrauth_string_discriminator(type))
++/* Upstream clang cannot express Apple's signed-null field qualifier.
++ * Sign every store (including NULL) and authenticate every read with the
++ * original address diversity, data key and discriminator. Never evaluate
++ * the object expression twice. Raw members are renamed to fail on stale uses. */
++#if !__has_feature(ptrauth_intrinsics)
++#error "Signed-null fields require pointer authentication intrinsics"
++#endif
++#define ux_pac_context(p, tag) ptrauth_blend_discriminator((p), ptrauth_string_discriminator(tag))
++#define ux_pac_load(field, tag) __extension__ ({ \
++    __typeof__(&(field)) ux_src_ = &(field); \
++    ptrauth_auth_data(*ux_src_, ptrauth_key_process_independent_data, ux_pac_context(ux_src_, tag)); \
++})
++#define ux_pac_store(field, tag, value) do { \
++    __typeof__(&(field)) ux_dst_ = &(field); \
++    __typeof__(field) ux_val_ = (value); \
++    *ux_dst_ = ptrauth_sign_unauthenticated(ux_val_, ptrauth_key_process_independent_data, ux_pac_context(ux_dst_, tag)); \
++} while (0)
+ #define OS_PTRAUTH_SIGNED_PTR_AUTH_NULL(type) __ptrauth(ptrauth_key_process_independent_data, 1, ptrauth_string_discriminator(type), "authenticates-null-values")
+ #define OS_PTRAUTH_DISCRIMINATOR(str) ptrauth_string_discriminator(str)
+ #define __ptrauth_only
+ #else //  __has_feature(ptrauth_calls)
++#define ux_pac_load(field, tag) (field)
++#define ux_pac_store(field, tag, value) ((field) = (value))
+ #define OS_PTRAUTH_SIGNED_PTR(type)
+ #define OS_PTRAUTH_SIGNED_PTR_AUTH_NULL(type)
+ #define OS_PTRAUTH_DISCRIMINATOR(str) 0
+--- a/bsd/sys/ucred.h
++++ b/bsd/sys/ucred.h
+@@ -170,7 +170,7 @@
+ 		uid_t   cr_gmuid;       /* UID for group membership purposes */
+ 		int     cr_flags;       /* flags on credential */
+ 	} cr_posix;
+-	struct label    * OS_PTRAUTH_SIGNED_PTR_AUTH_NULL("ucred.cr_label") cr_label;     /* MAC label */
++	struct label    * ux_pac_cr_label;     /* MAC label */
+ 
+ 	/*
+ 	 * NOTE: If anything else (besides the flags)
+--- a/bsd/kern/kern_credential.c
++++ b/bsd/kern/kern_credential.c
+@@ -3450,7 +3450,7 @@
+ current_thread_cred_label_get(int slot)
+ {
+ #if CONFIG_MACF
+-	return mac_label_get(kauth_cred_get()->cr_label, slot);
++	return mac_label_get(ux_pac_load((kauth_cred_get())->ux_pac_cr_label, "ucred.cr_label"), slot);
+ #else
+ 	return 0;
+ #endif
+@@ -3479,7 +3479,7 @@
+ current_cached_proc_label_get(int slot)
+ {
+ #if CONFIG_MACF
+-	return mac_label_get(current_cached_proc_cred(PROC_NULL)->cr_label, slot);
++	return mac_label_get(ux_pac_load((current_cached_proc_cred(PROC_NULL))->ux_pac_cr_label, "ucred.cr_label"), slot);
+ #else
+ 	return 0;
+ #endif
+@@ -3686,7 +3686,7 @@
+ 	if (found_rw) {
+ 		/* found a duplicate, free the label if the model owned it */
+ #if CONFIG_MACF
+-		if (!parent_cred || model_cred->cr_label != parent_cred->cr_label) {
++		if (!parent_cred || ux_pac_load((model_cred)->ux_pac_cr_label, "ucred.cr_label") != ux_pac_load((parent_cred)->ux_pac_cr_label, "ucred.cr_label")) {
+ 			mac_cred_label_destroy(model_cred);
+ 		}
+ #endif
+@@ -3702,7 +3702,7 @@
+ 	 *         if it doesn't have it already.
+ 	 */
+ #if CONFIG_MACF
+-	if (parent_cred && model_cred->cr_label == parent_cred->cr_label) {
++	if (parent_cred && ux_pac_load((model_cred)->ux_pac_cr_label, "ucred.cr_label") == ux_pac_load((parent_cred)->ux_pac_cr_label, "ucred.cr_label")) {
+ 		mac_cred_label_init(model_cred);
+ 		mac_cred_label_associate(parent_cred, model_cred);
+ 	}
+@@ -3724,13 +3724,13 @@
+ 
+ #if HAS_APPLE_PAC
+ 	{
+-		void *naked_ptr = model_cred->cr_label;
++		void *naked_ptr = ux_pac_load((model_cred)->ux_pac_cr_label, "ucred.cr_label");
+ 		void *signed_ptr;
+ 		signed_ptr = ptrauth_sign_unauthenticated(naked_ptr,
+ 		    ptrauth_key_process_independent_data,
+-		    ptrauth_blend_discriminator(&newcred->cr_label,
++		    ptrauth_blend_discriminator(&newcred->ux_pac_cr_label,
+ 		    OS_PTRAUTH_DISCRIMINATOR("ucred.cr_label")));
+-		memcpy((void *)&model_cred->cr_label, &signed_ptr, sizeof(void *));
++		memcpy((void *)&model_cred->ux_pac_cr_label, &signed_ptr, sizeof(void *));
+ 	}
+ #endif
+ 
+@@ -3747,7 +3747,7 @@
+ 	}
+ 
+ #if CONFIG_MACF
+-	mac_cred_label_free(newcred->cr_label);
++	mac_cred_label_free(ux_pac_load((newcred)->ux_pac_cr_label, "ucred.cr_label"));
+ #endif
+ 	AUDIT_SESSION_UNREF(newcred);
+ 	zfree(ucred_rw_zone, new_rw);
+@@ -3800,7 +3800,7 @@
+ 	}
+ 
+ #if CONFIG_MACF
+-	mac_cred_label_free(cred->cr_label);
++	mac_cred_label_free(ux_pac_load((cred)->ux_pac_cr_label, "ucred.cr_label"));
+ #endif
+ 
+ 	zfree(ucred_rw_zone, rw);
+@@ -3827,9 +3827,9 @@
+ {
+ 	struct ucred model = {
+ 		.cr_posix = *pcred,
+-		.cr_label = NULL,
+ 		.cr_audit = audit,
+ 	};
++	ux_pac_store((&model)->ux_pac_cr_label, "ucred.cr_label", NULL);
+ 	int is_member = 0;
+ 
+ 	pcred = posix_cred_get(&model);
+@@ -3908,9 +3908,9 @@
+ {
+ 	struct ucred model = {
+ 		.cr_posix = cred->cr_posix,
+-		.cr_label = cred->cr_label,
+ 		.cr_audit = cred->cr_audit,
+ 	};
++	ux_pac_store((&model)->ux_pac_cr_label, "ucred.cr_label", ux_pac_load((cred)->ux_pac_cr_label, "ucred.cr_label"));
+ 
+ 	if (derive_fn(cred, &model)) {
+ 		return kauth_cred_alloc(cred, &model);
+@@ -4520,7 +4520,7 @@
+ 	    sizeof(struct au_session), hash);
+ #if CONFIG_MACF
+ 	if (cred->cr_posix.cr_flags & CRF_MAC_ENFORCE) {
+-		hash = mac_cred_label_hash_update(cred->cr_label, hash);
++		hash = mac_cred_label_hash_update(ux_pac_load((cred)->ux_pac_cr_label, "ucred.cr_label"), hash);
+ 	}
+ #endif /* CONFIG_MACF */
+ 
+@@ -4562,7 +4562,7 @@
+ #if CONFIG_MACF
+ 	/* Note: we know the flags are equal, so we only need to test one */
+ 	if (pcred1->cr_flags & CRF_MAC_ENFORCE) {
+-		if (!mac_cred_label_is_equal(cred1->cr_label, cred2->cr_label)) {
++		if (!mac_cred_label_is_equal(ux_pac_load((cred1)->ux_pac_cr_label, "ucred.cr_label"), ux_pac_load((cred2)->ux_pac_cr_label, "ucred.cr_label"))) {
+ 			return false;
+ 		}
+ 	}
+--- a/security/mac_process.c
++++ b/security/mac_process.c
+@@ -107,7 +107,7 @@
+ void
+ mac_cred_label_init(struct ucred *cred)
+ {
+-	cred->cr_label = mac_cred_label_alloc();
++	ux_pac_store((cred)->ux_pac_cr_label, "ucred.cr_label", mac_cred_label_alloc());
+ }
+ 
+ void
+@@ -116,7 +116,7 @@
+ #if DEVELOPMENT || DEBUG
+ 	struct label **seal = (struct label **)-1;
+ 
+-	zalloc_ro_update_field(ZONE_ID_MAC_LABEL, cred->cr_label, l_owner, &seal);
++	zalloc_ro_update_field(ZONE_ID_MAC_LABEL, ux_pac_load((cred)->ux_pac_cr_label, "ucred.cr_label"), l_owner, &seal);
+ #else
+ 	(void)cred;
+ #endif
+@@ -141,7 +141,7 @@
+ struct label *
+ mac_cred_label(struct ucred *cred)
+ {
+-	return cred->cr_label;
++	return ux_pac_load((cred)->ux_pac_cr_label, "ucred.cr_label");
+ }
+ 
+ bool
+@@ -175,7 +175,7 @@
+ mac_cred_label_destroy(kauth_cred_t cred)
+ {
+ 	struct label *label = mac_cred_label(cred);
+-	cred->cr_label = NULL;
++	ux_pac_store((cred)->ux_pac_cr_label, "ucred.cr_label", NULL);
+ 	mac_cred_label_free(label);
+ }
+ 
+--- a/osfmk/ipc/ipc_port.c
++++ b/osfmk/ipc/ipc_port.c
+@@ -714,7 +714,7 @@
+ 	    (io_state_in_transit(label->io_state) ||
+ 	    label->io_state == IO_STATE_IN_LIMBO));
+ 
+-	dest = port->ip_destination;
++	dest = ux_pac_load((port)->ux_pac_ip_destination, "ipc_port.ip_destination");
+ 	port->ip_receiver_name = name;
+ 	port->ip_receiver = space;
+ 
+@@ -748,7 +748,7 @@
+ 	port->ip_receiver_name = MACH_PORT_NULL;
+ 	port->ip_receiver = IS_NULL;
+ 	/* Ensure that ip_destination is null-signed */
+-	port->ip_destination = MACH_PORT_NULL;
++	ux_pac_store((port)->ux_pac_ip_destination, "ipc_port.ip_destination", MACH_PORT_NULL);
+ 
+ 	label->io_state = IO_STATE_IN_LIMBO;
+ 	io_label_set_and_put(&port->ip_object, label);
+@@ -771,7 +771,7 @@
+ 	port->ip_receiver_name = MACH_PORT_NULL;
+ 	port->ip_receiver = IS_NULL;
+ 	/* Ensure that ip_destination is null-signed */
+-	port->ip_destination = MACH_PORT_NULL;
++	ux_pac_store((port)->ux_pac_ip_destination, "ipc_port.ip_destination", MACH_PORT_NULL);
+ 
+ 	label->io_state = IO_STATE_IN_LIMBO_PD;
+ 	io_label_set_and_put(&port->ip_object, label);
+@@ -786,7 +786,7 @@
+ 
+ 	ip_reference(dest);
+ 	port->ip_receiver_name = MACH_PORT_NULL;
+-	port->ip_destination = dest;
++	ux_pac_store((port)->ux_pac_ip_destination, "ipc_port.ip_destination", dest);
+ 
+ 	if (label.io_state == IO_STATE_IN_LIMBO) {
+ 		label.io_state = IO_STATE_IN_TRANSIT;
+@@ -864,7 +864,7 @@
+ 	/* carefully zero-init the ip_pdrequest part of the union */
+ 	if (!ip_is_special_reply_port(port)) {
+ 		release_assert(!port->ip_has_watchport);
+-		port->ip_pdrequest = IP_NULL;
++		ux_pac_store((port)->ux_pac_ip_pdrequest, "ipc_port.ip_pdrequest", IP_NULL);
+ 	}
+ 
+ 	ipc_mqueue_init(&port->ip_messages);
+@@ -1176,8 +1176,8 @@
+ 
+ 	if (!ip_is_special_reply_port_type(label.io_type)) {
+ 		/* we assume the ref for pdrequest */
+-		pdrequest = port->ip_pdrequest;
+-		port->ip_pdrequest = IP_NULL;
++		pdrequest = ux_pac_load((port)->ux_pac_ip_pdrequest, "ipc_port.ip_pdrequest");
++		ux_pac_store((port)->ux_pac_ip_pdrequest, "ipc_port.ip_pdrequest", IP_NULL);
+ 	} else if (port->ip_tempowner) {
+ 		panic("ipc_port_destroy: invalid state");
+ 	}
+@@ -1546,7 +1546,7 @@
+ {
+ 	if (port->ip_has_watchport) {
+ 		assert(!ip_is_special_reply_port(port));
+-		return port->ip_twe;
++		return ux_pac_load((port)->ux_pac_ip_twe, "ipc_port.ip_twe");
+ 	}
+ 	return NULL;
+ }
+@@ -1572,21 +1572,21 @@
+ 	 *       and ip_has_watchport controls the union "type"
+ 	 */
+ 	if (port->ip_has_watchport) {
+-		old_we = port->ip_twe;
+-		pdrequest = old_we->twe_pdrequest;
+-		old_we->twe_pdrequest = IP_NULL;
++		old_we = ux_pac_load((port)->ux_pac_ip_twe, "ipc_port.ip_twe");
++		pdrequest = ux_pac_load((old_we)->ux_pac_twe_pdrequest, "twe_pdrequest");
++		ux_pac_store((old_we)->ux_pac_twe_pdrequest, "twe_pdrequest", IP_NULL);
+ 	} else {
+ 		old_we = NULL;
+-		pdrequest = port->ip_pdrequest;
++		pdrequest = ux_pac_load((port)->ux_pac_ip_pdrequest, "ipc_port.ip_pdrequest");
+ 	}
+ 
+ 	if (we) {
+ 		port->ip_has_watchport = true;
+-		we->twe_pdrequest = pdrequest;
+-		port->ip_twe = we;
++		ux_pac_store((we)->ux_pac_twe_pdrequest, "twe_pdrequest", pdrequest);
++		ux_pac_store((port)->ux_pac_ip_twe, "ipc_port.ip_twe", we);
+ 	} else {
+ 		port->ip_has_watchport = false;
+-		port->ip_pdrequest = pdrequest;
++		ux_pac_store((port)->ux_pac_ip_pdrequest, "ipc_port.ip_pdrequest", pdrequest);
+ 	}
+ 
+ 	return old_we;
+@@ -2342,9 +2342,9 @@
+ 		return false;
+ 	}
+ 	if (port->ip_has_watchport) {
+-		return port->ip_twe->twe_pdrequest != IP_NULL;
+-	}
+-	return port->ip_pdrequest != IP_NULL;
++		return ux_pac_load((ux_pac_load((port)->ux_pac_ip_twe, "ipc_port.ip_twe"))->ux_pac_twe_pdrequest, "twe_pdrequest") != IP_NULL;
++	}
++	return ux_pac_load((port)->ux_pac_ip_pdrequest, "ipc_port.ip_pdrequest") != IP_NULL;
+ }
+ 
+ /*
+@@ -3306,7 +3306,7 @@
+ 			}
+ 		} else if (ip_in_transit(port)) { /* access union field as ip_destination */
+ 			waitinfo->wait_type = kThreadWaitPortSendInTransit;
+-			waitinfo->owner = VM_KERNEL_UNSLIDE_OR_PERM(port->ip_destination);
++			waitinfo->owner = VM_KERNEL_UNSLIDE_OR_PERM(ux_pac_load((port)->ux_pac_ip_destination, "ipc_port.ip_destination"));
+ 		}
+ 		if (ip_is_any_service_port(port)) {
+ 			*isplp = ip_label_peek_kdp(port).iol_service;
+--- a/osfmk/ipc/ipc_port.h
++++ b/osfmk/ipc/ipc_port.h
+@@ -157,7 +157,7 @@
+ 	 */
+ 	union {
+ 		struct ipc_space       *XNU_PTRAUTH_SIGNED_PTR("ipc_port.ip_receiver") ip_receiver;
+-		struct ipc_port        *XNU_PTRAUTH_SIGNED_PTR_AUTH_NULL("ipc_port.ip_destination") ip_destination;
++		struct ipc_port        *ux_pac_ip_destination;
+ 		ipc_port_timestamp_t    ip_timestamp;
+ 	};
+ 
+@@ -181,8 +181,8 @@
+ 	 */
+ 	union {
+ 		int                     ip_pid;
+-		struct task_watchport_elem *XNU_PTRAUTH_SIGNED_PTR_AUTH_NULL("ipc_port.ip_twe") ip_twe;
+-		struct ipc_port *XNU_PTRAUTH_SIGNED_PTR_AUTH_NULL("ipc_port.ip_pdrequest") ip_pdrequest;
++		struct task_watchport_elem *ux_pac_ip_twe;
++		struct ipc_port *ux_pac_ip_pdrequest;
+ 	};
+ 
+ 	ipc_port_request_table_t XNU_PTRAUTH_SIGNED_PTR("ipc_port.ip_request") ip_requests;
+@@ -483,7 +483,7 @@
+ ip_get_destination(ipc_port_t port)
+ {
+ 	ip_mq_lock_held(port); /* port must be locked, otherwise PAC could fail */
+-	return ip_is_moving(port) ? port->ip_destination : IP_NULL;
++	return ip_is_moving(port) ? ux_pac_load((port)->ux_pac_ip_destination, "ipc_port.ip_destination") : IP_NULL;
+ }
+ 
+ static inline ipc_port_timestamp_t
+--- a/osfmk/ipc/ipc_policy.c
++++ b/osfmk/ipc/ipc_policy.c
+@@ -715,12 +715,12 @@
+ 				goto filtered_msg;
+ 			}
+ 			msg_id = msg_id & MACH_BOOTSTRAP_PORT_MSG_ID_MASK;
+-			sblabel = dlabel.iol_bootstrap->ispl_sblabel;
++			sblabel = ux_pac_load((dlabel.iol_bootstrap)->ux_pac_ispl_sblabel, "ipc_service_port_label.ispl_sblabel");
+ 			break;
+ 
+ 		case IOT_SERVICE_PORT:
+ 		case IOT_WEAK_SERVICE_PORT:
+-			sblabel = dlabel.iol_service->ispl_sblabel;
++			sblabel = ux_pac_load((dlabel.iol_service)->ux_pac_ispl_sblabel, "ipc_service_port_label.ispl_sblabel");
+ 			break;
+ 
+ 		case IOT_CONNECTION_PORT:
+--- a/osfmk/ipc/ipc_service_port.c
++++ b/osfmk/ipc/ipc_service_port.c
+@@ -100,7 +100,7 @@
+ 		}
+ 	}
+ 
+-	sp_label->ispl_sblabel = sblabel;
++	ux_pac_store((sp_label)->ux_pac_ispl_sblabel, "ipc_service_port_label.ispl_sblabel", sblabel);
+ #if CONFIG_SERVICE_PORT_INFO
+ 	size_t sp_string_name_len = strlen(sp_info->mspi_string_name);
+ 	/* We could investigate compressing the names, but it doesn't seem worth it */
+@@ -150,7 +150,7 @@
+ 		}
+ 	}
+ 
+-	bp_label->ispl_sblabel = sblabel;
++	ux_pac_store((bp_label)->ux_pac_ispl_sblabel, "ipc_service_port_label.ispl_sblabel", sblabel);
+ #if CONFIG_SERVICE_PORT_INFO
+ 	size_t sp_string_name_len = strlen(sp_info->mspi_string_name);
+ 	/* We could investigate compressing the names, but it doesn't seem worth it */
+@@ -189,7 +189,7 @@
+ ipc_service_port_label_dealloc(ipc_object_label_t label)
+ {
+ 	ipc_service_port_label_t sp_label = label.iol_service;
+-	void *sblabel = sp_label->ispl_sblabel;
++	void *sblabel = ux_pac_load((sp_label)->ux_pac_ispl_sblabel, "ipc_service_port_label.ispl_sblabel");
+ 
+ #if CONFIG_SERVICE_PORT_INFO
+ 	kfree_data(sp_label->ispl_service_name, strlen(sp_label->ispl_service_name) + 1);
+@@ -217,7 +217,7 @@
+ ipc_bootstrap_port_label_dealloc(ipc_object_label_t label)
+ {
+ 	ipc_bootstrap_port_label_t bp_label = label.iol_bootstrap;
+-	void *sblabel = bp_label->ispl_sblabel;
++	void *sblabel = ux_pac_load((bp_label)->ux_pac_ispl_sblabel, "ipc_service_port_label.ispl_sblabel");
+ 
+ #if CONFIG_SERVICE_PORT_INFO
+ 	kfree_data(bp_label->ispl_service_name, strlen(bp_label->ispl_service_name) + 1);
+@@ -311,7 +311,7 @@
+ #endif
+ 
+ 		if (is_forward_connection_channel) {
+-			sblabel = sp_label.iol_service->ispl_sblabel;
++			sblabel = ux_pac_load((sp_label.iol_service)->ux_pac_ispl_sblabel, "ipc_service_port_label.ispl_sblabel");
+ 		}
+ 
+ 		if (sblabel) {
+--- a/osfmk/ipc/ipc_service_port.h
++++ b/osfmk/ipc/ipc_service_port.h
+@@ -38,7 +38,7 @@
+ 
+ struct ipc_service_port_label {
+ 	/* points to the Sandbox's message filtering data structure */
+-	struct ipc_conn_port_label *XNU_PTRAUTH_SIGNED_PTR_AUTH_NULL("ipc_service_port_label.ispl_sblabel") ispl_sblabel;
++	struct ipc_conn_port_label *ux_pac_ispl_sblabel;
+ 	mach_port_context_t     ispl_launchd_context;     /* context used to guard the port, specific to launchd */
+ 	mach_port_name_t        ispl_launchd_name;        /* port name in launchd's ipc space */
+ 	uint8_t                 ispl_throttled : 1;       /* service throttled by launchd */
+@@ -53,7 +53,7 @@
+ 
+ struct ipc_bootstrap_port_label {
+ 	/* points to the Sandbox's message filtering data structure */
+-	struct ipc_conn_port_label *XNU_PTRAUTH_SIGNED_PTR_AUTH_NULL("ipc_service_port_label.ispl_sblabel") ispl_sblabel;
++	struct ipc_conn_port_label *ux_pac_ispl_sblabel;
+ #if CONFIG_SERVICE_PORT_INFO
+ 	char                   *ispl_service_name;       /* string name used to identify the service port */
+ #endif /* CONFIG_SERVICE_PORT_INFO */
+--- a/osfmk/ipc/mach_port.c
++++ b/osfmk/ipc/mach_port.c
+@@ -1561,9 +1561,9 @@
+ 		}
+ 
+ 		if (port->ip_has_watchport) {
+-			port->ip_twe->twe_pdrequest = notify;
++			ux_pac_store((ux_pac_load((port)->ux_pac_ip_twe, "ipc_port.ip_twe"))->ux_pac_twe_pdrequest, "twe_pdrequest", notify);
+ 		} else {
+-			port->ip_pdrequest = notify;
++			ux_pac_store((port)->ux_pac_ip_pdrequest, "ipc_port.ip_pdrequest", notify);
+ 		}
+ 		ip_mq_unlock(port);
+ 		*previousp = IP_NULL;
+@@ -2986,7 +2986,7 @@
+ 	}
+ 
+ 	/* Port is locked and active */
+-	service_port_sblabel = label.iol_service->ispl_sblabel;
++	service_port_sblabel = ux_pac_load((label.iol_service)->ux_pac_ispl_sblabel, "ipc_service_port_label.ispl_sblabel");
+ 	if (service_port_sblabel) {
+ 		mach_msg_filter_retain_sblabel_callback(service_port_sblabel);
+ 	}
+--- a/osfmk/kern/task.h
++++ b/osfmk/kern/task.h
+@@ -749,7 +749,7 @@
+ struct task_watchport_elem {
+ 	task_t                          twe_task;
+ 	ipc_port_t                      twe_port;     /* (Space lock) */
+-	ipc_port_t XNU_PTRAUTH_SIGNED_PTR_AUTH_NULL("twe_pdrequest") twe_pdrequest;
++	ipc_port_t ux_pac_twe_pdrequest;
+ };
+ 
+ struct task_watchports {
+@@ -767,7 +767,7 @@
+ do {                                               \
+ 	(elem)->twe_task = (task);                 \
+ 	(elem)->twe_port = (port);                 \
+-	(elem)->twe_pdrequest = IP_NULL;           \
++	ux_pac_store(((elem))->ux_pac_twe_pdrequest, "twe_pdrequest", IP_NULL);           \
+ } while(0)
+ 
+ #define task_watchport_elem_clear(elem) task_watchport_elem_init((elem), NULL, NULL)

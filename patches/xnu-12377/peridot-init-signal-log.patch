@@ -1,0 +1,41 @@
+diff --git a/bsd/kern/kern_sig.c b/bsd/kern/kern_sig.c
+--- a/bsd/kern/kern_sig.c
++++ b/bsd/kern/kern_sig.c
+@@ -106,6 +106,11 @@
+ #include <kern/sched_prim.h>
+ #include <kern/thread_call.h>
+ #include <kern/policy_internal.h>
++#if defined(__arm64__) && defined(XNU_PERIDOT_INIT_SIGNAL_LOG) && XNU_PERIDOT_INIT_SIGNAL_LOG
++#include <arm/thread.h>
++#include <mach/arm/thread_status.h>
++#endif
++
+ #include <kern/sync_sema.h>
+ 
+ #include <vm/vm_shared_region_xnu.h>
+@@ -3110,6 +3115,25 @@ postsig_locked(int signum)
+ 		p->p_acflag |= AXSIG;
+ 		if (sigprop[signum] & SA_CORE) {
+ 			p->p_sigacts.ps_sig = signum;
+ 			proc_signalend(p, 1);
+ 			proc_unlock(p);
++#if defined(__arm64__) && defined(XNU_PERIDOT_INIT_SIGNAL_LOG) && XNU_PERIDOT_INIT_SIGNAL_LOG
++			if (p == initproc) {
++				const arm_saved_state_t *state = get_user_regs(current_thread());
++				const char *reason_description = ut_exit_reason != OS_REASON_NULL ?
++				    exit_reason_get_string_desc(ut_exit_reason) : NULL;
++
++				if (state != NULL && is_saved_state64(state)) {
++					printf("[peridot-init-signal] signal=%d proc=%s ns=%u code=0x%llx flags=0x%x pc=0x%llx lr=0x%llx sp=0x%llx desc=%s\n",
++					    signum, p->p_name[0] != '\0' ? p->p_name : "initproc",
++					    ut_exit_reason != OS_REASON_NULL ? ut_exit_reason->osr_namespace : 0,
++					    ut_exit_reason != OS_REASON_NULL ? (unsigned long long)ut_exit_reason->osr_code : 0,
++					    ut_exit_reason != OS_REASON_NULL ? ut_exit_reason->osr_flags : 0,
++					    (unsigned long long)get_saved_state_pc(state),
++					    (unsigned long long)get_saved_state_lr(state),
++					    (unsigned long long)get_saved_state_sp(state),
++					    reason_description != NULL ? reason_description : "none");
++				}
++			}
++#endif
+ #if CONFIG_COREDUMP || CONFIG_UCOREDUMP

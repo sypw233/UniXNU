@@ -1,0 +1,16 @@
+--- a/makedefs/MakeInc.def
++++ b/makedefs/MakeInc.def
+@@ -1095,6 +1095,13 @@ LDFLAGS_KERNEL_SEGARM64 = \
+ 	-Wl,-segprot,__LASTDATA_CONST,r--,r-- \
+ 	-Wl,-segprot,__LAST,r-x,r-x \
+ 
++# Assertion descriptors contain relocatable string pointers. Keep them in
++# __DATA_CONST when ld-classic emits threaded starts for the standalone kernel.
++ifeq ($(XNU_KERNEL_CHAINED_FIXUPS),1)
++LDFLAGS_KERNEL_SEGARM64 += \
++	-Wl,-rename_section,__DATA_CONST,__assert,__TEXT,__assert
++endif
++
+ LDFLAGS_KERNEL_RELEASEARM64     = \
+ 	$(LDFLAGS_KERNEL_GENARM64) \
+ 	$(LDFLAGS_KERNEL_SEGARM64) \

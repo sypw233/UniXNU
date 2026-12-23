@@ -191,6 +191,18 @@ PutLe32 (
 }
 
 STATIC
+UINT32
+GetLe32 (
+  IN CONST UINT8  *Source
+  )
+{
+  return (UINT32)Source[0] |
+         ((UINT32)Source[1] << 8) |
+         ((UINT32)Source[2] << 16) |
+         ((UINT32)Source[3] << 24);
+}
+
+STATIC
 UINT8 *
 BuildEnvelope (
   IN  CONST UINT8  *Log,
@@ -313,7 +325,9 @@ DrawPage (
 {
   EFI_STATUS                     Status;
   UINT8                          Frame[ONESEND_FRAME_LENGTH];
-  CHAR16                         StatusLine[48];
+  CHAR16                         StatusLine[96];
+  CHAR16                         AddressLine[128];
+  CHAR16                         ChecksumLine[96];
   INTN                           RegionSize;
   EFI_GRAPHICS_OUTPUT_BLT_PIXEL  *Bitmap;
   UINTN                          Row;
@@ -321,12 +335,14 @@ DrawPage (
   UINT32                         X;
   UINT32                         Y;
   UINT32                         Baseline;
+  UINT32                         Sequence;
 
   Stride = Content->Width;
   FillBuffer (BackBuffer, (UINTN)Content->Width * Content->Height, mBackground);
 
   if (Payload != NULL) {
     BuildFrame (Payload, PayloadLen, Page, SessionId, PayloadChecksum, Frame);
+    Sequence = (UINT32)(Page + Page / 4);
 
     RegionSize = (INTN)MIN (Content->Width, Content->Height);
     if (RegionSize > 1200) {
@@ -380,13 +396,39 @@ DrawPage (
     UnicodeSPrint (
       StatusLine,
       sizeof (StatusLine),
-      L"Advanced Logger  %u/%u  left %u",
+      L"Advanced Logger  frame %u/%u  left %u",
       (UINT32)(Page + 1),
       (UINT32)PageCount,
       (UINT32)(PageCount - Page - 1)
       );
+    //
+    // Keep a compact, human-readable identifier below the QR image.  This is
+    // deliberately a diagnostic address rather than a network URL.  It lets a
+    // low-resolution photograph identify the exact OneSend frame and allows a
+    // host-side reader to compare manually recorded frames with the UFS log.
+    //
+    UnicodeSPrint (
+      AddressLine,
+      sizeof (AddressLine),
+      L"diag://%a/os2/%08x/%u/%u/%08x",
+      FixedPcdGetPtr (PcdUniXNUDeviceModel),
+      SessionId,
+      Sequence,
+      (UINT32)PageCount,
+      PayloadChecksum
+      );
+    UnicodeSPrint (
+      ChecksumLine,
+      sizeof (ChecksumLine),
+      L"frame crc=%08x  payload=%08x  block=%u",
+      GetLe32 (Frame + ONESEND_HEADER_LENGTH + ONESEND_BLOCK_LENGTH),
+      PayloadChecksum,
+      (UINT32)Page
+      );
     if (DrawStatus != NULL) {
       DrawStatus (This, 0, StatusLine);
+      DrawStatus (This, 1, AddressLine);
+      DrawStatus (This, 2, ChecksumLine);
     }
   }
 

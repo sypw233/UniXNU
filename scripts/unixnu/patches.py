@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import platform
 import tempfile
 import shutil
 
@@ -31,6 +32,10 @@ def plan(ctx, modules):
             if path in result:
                 raise Error(f'patch appears twice in the selected series: {path}')
             result.append(path)
+    if (platform.system() == 'Linux' and ctx.name == 'peridot' and
+            ctx.board.get('os', {}).get('name') == 'ios-27.0.1-24A446'):
+        result.append(ctx.root / 'scripts/linux/peridot-signed-null.patch')
+        result.append(ctx.root / 'scripts/linux/peridot-iig.patch')
     return result
 
 
@@ -52,6 +57,12 @@ def prepare(ctx, modules, env=None):
     if previous != signature or not (work / '.git').is_dir():
         log(f'kernel: prepare XNU {revision[:12]}')
         stamp.unlink(missing_ok=True)
+        # installhdrs normally keys the SDK stamp only on the XNU version.
+        # A changed patch can also change the installed headers.
+        sdk = ctx.tree / '.cache/fakeroot'
+        for marker in sdk.glob('.xnu-*-headers'):
+            marker.unlink()
+        (sdk / 'usr/local/lib/kernel/libfirehose_kernel.a').unlink(missing_ok=True)
         work.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix='xnu-previous-', dir=work.parent) as directory:
             previous = Path(directory) / 'source'

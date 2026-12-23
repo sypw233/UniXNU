@@ -69,7 +69,7 @@ def check_data_input(ctx, data):
                     'persistent Data still needs its original seed to publish the volume')
 
 
-def check_native_root(kernel, arguments, vmm_present=False, pmgr_symbol=None):
+def check_native_root(kernel, arguments, vmm_present=False, pmgr_symbol=None, pmgr_arg='pmgr', probe_symbols=None):
     """Refuse the known bare-metal AMFI panic before the volume is written.
 
     A board whose device tree declares vmm-present has no PMGR for AMFI to wait for; it needs no PMGR stand-in.
@@ -83,12 +83,19 @@ def check_native_root(kernel, arguments, vmm_present=False, pmgr_symbol=None):
             values.setdefault(key, []).append(value)
     if '1' not in values.get('native-ufs-root', []):
         return
-    if values.get('pmgr') != ['2']:
-        raise Error('native UFS root boot needs exactly one pmgr=2; the unchanged target AMFI otherwise panics with No PMGR')
+    if values.get(pmgr_arg) != ['2']:
+        raise Error(f'native UFS root boot needs exactly one {pmgr_arg}=2; the unchanged target AMFI otherwise panics with No PMGR')
     if pmgr_symbol == '':
         return
+    # A prelinked fileset is deliberately stripped of top-level symbols, but
+    # the probe patcher still needs the source kernel's link-time symbol table
+    # to locate bsd_init and the PMGR bridge. Check the native reference, whose
+    # address space the prelink map records, instead of the stripped fileset.
+    symbols_kernel = expand(probe_symbols) if probe_symbols else kernel
+    if not symbols_kernel.is_file():
+        raise Error(f'probe symbol kernel not found: {symbols_kernel}')
     expected = [pmgr_symbol] if pmgr_symbol else ['_unixnu_pmgr_run', '_sheng_pmgr_run']
-    symbols = run([tool('llvm-nm', 'brew install llvm'), '--defined-only', kernel], capture=True)
+    symbols = run([tool('llvm-nm', 'brew install llvm'), '--defined-only', symbols_kernel], capture=True)
     defined = {line.split()[-1] for line in symbols.splitlines() if line.split()}
     if not any(sym in defined for sym in expected):
         raise Error(f'the native UFS root kernel lacks the linked PMGR integration ({", ".join(expected)})')
@@ -139,6 +146,12 @@ def build(ctx, kernel=None):
     if not spec:
         raise Error('board.toml has no [payload]')
     args = ctx.args
+    chosen_bytes = ctx.board.get('adt', {}).get('chosen', {}).get('bytes', {})
+    auth_blob = chosen_bytes.get('system-volume-auth-blob')
+    expected_auth_sha256 = spec.get('system_volume_auth_sha256')
+    if expected_auth_sha256:
+        if not auth_blob or hashlib.sha256(bytes.fromhex(auth_blob)).hexdigest() != expected_auth_sha256:
+            raise Error('the configured system-volume-auth-blob differs from the pinned IPSW payload')
     kernel = expand(kernel or getattr(args, 'kernel', None) or ctx.work / 'kernel/kernel.macho')
     if not kernel.is_file():
         raise Error(f'kernel not found: {kernel}; run "unixnu build kernel" or pass --kernel FILE')
@@ -154,6 +167,8 @@ def build(ctx, kernel=None):
         arguments,
         bool(ctx.board.get('adt', {}).get('defaults', {}).get('u32', {}).get('vmm-present')),
         pmgr_symbol=spec.get('pmgr_symbol'),
+        pmgr_arg=spec.get('pmgr_arg', 'pmgr'),
+        probe_symbols=spec.get('probe_symbols'),
     )
     owner_trust = getattr(args, 'owner_trust_cache', None)
     trust = expand(owner_trust or args.trust_cache) if (owner_trust or getattr(args, 'trust_cache', None)) else None
@@ -204,6 +219,45 @@ def build(ctx, kernel=None):
         probe = (['--reset-delay', str(int(spec['entry_probe_reset_delay']))]
                  if spec.get('entry_probe_reset_delay') else ['--no-reset'])
         screen = ['--panic-screen'] if spec.get('panic_screen') else []
+        if spec.get('caller_data'):
+            probe += ['--caller-data', *spec['caller_data']]
+            if spec.get('progress_grid'):
+                probe.append('--progress-grid')
+            if spec.get('critical_exit_log'):
+                probe.append('--critical-exit-log')
+            if spec.get('lock_grid'):
+                probe.append('--lock-grid')
+            if spec.get('ufs_grid'):
+                probe.append('--ufs-grid')
+            if spec.get('layout_grid'):
+                probe.append('--layout-grid')
+        if spec.get('caller_shift') is not None:
+            probe += ['--caller-shift', str(spec['caller_shift'])]
+        if spec.get('probe_symbols'):
+            probe += ['--probe-symbols', spec['probe_symbols']]
+        if spec.get('peridot_timer'):
+            probe.append('--peridot-timer')
+            for key, flag in (
+                ('watchdog_idle_seconds', '--watchdog-idle'),
+                ('watchdog_max_seconds', '--watchdog-absolute'),
+                ('watchdog_reset_grace_seconds', '--watchdog-reset-grace'),
+            ):
+                if spec.get(key) is not None:
+                    probe += [flag, str(int(spec[key]))]
+        if spec.get('reset_at_mmu_enable'):
+            probe.append('--reset-at-mmu-enable')
+        if spec.get('reset_at_arm_init'):
+            probe.append('--reset-at-arm-init')
+        if spec.get('reset_before_platform_init'):
+            probe.append('--reset-before-platform-init')
+        if os.environ.get('PERIDOT_MAC_NOTIFY_GRID') == '1':
+            probe.append('--mac-notify-grid')
+        if os.environ.get('PERIDOT_MAC_NOTIFY_GRID_HOLD') == '1':
+            probe += ['--mac-notify-grid', '--mac-notify-grid-hold']
+        if os.environ.get('PERIDOT_AMFI_VTABLE_GRID_HOLD') == '1':
+            probe.append('--amfi-vtable-grid-hold')
+        if os.environ.get('PERIDOT_AMFI_GETTER_GRID_HOLD') == '1':
+            probe.append('--amfi-getter-grid-hold')
         if spec.get('entry_probe_reset_delay') and spec.get('entry_probe_reset_after'):
             # Stage 4 in place of stage 3: reset after the Nth call to SYMBOL in FUNCTION.
             probe += ['--reset-after', spec['entry_probe_reset_after'], '--in', spec.get('entry_probe_reset_in', '_arm_init'),
@@ -294,7 +348,11 @@ def build(ctx, kernel=None):
                    'adt_sha256': sha256_file(payloads / 'kernel.macho.adt'), 'kernel_args': line,
                    'trust_cache_sha256': sha256_file(trust) if trust else None, 'gpu_addon_sha256': sha256_file(addon) if addon else None,
                    'data_ramdisk_sha256': sha256_file(data) if data else None, 'skip_setup': bool(getattr(args, 'skip_setup', False)), 'panic_screen': bool(spec.get('panic_screen')),
-                   'payload_sha256': sha256_file(image), 'payload_bytes': image.stat().st_size, 'hardware_tested': False}
+                   'payload_sha256': sha256_file(image), 'payload_bytes': image.stat().st_size,
+                   'system_volume_auth_blob_sha256': hashlib.sha256(bytes.fromhex(auth_blob)).hexdigest()
+                   if auth_blob else None,
+                   'system_volume_auth_source': spec.get('system_volume_auth_source'),
+                   'hardware_tested': False}
     report.write_text(json.dumps(data_report, indent=2) + '\n')
     shutil.rmtree(stage)
     log(f'payload: {image} ({image.stat().st_size >> 20} MiB)')

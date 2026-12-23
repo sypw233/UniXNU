@@ -1,0 +1,341 @@
+diff --git a/osfmk/arm/pmap/pmap.c b/osfmk/arm/pmap/pmap.c
+index 9760c9c..62ea743 100644
+--- a/osfmk/arm/pmap/pmap.c
++++ b/osfmk/arm/pmap/pmap.c
+@@ -305,7 +305,12 @@ const struct page_table_attr pmap_pt_attr_4k = {
+ 	.pta_page_size  = 4096,
+ 	.pta_pagezero_size = 4096,
+ 	.pta_page_shift = 12,
++#if defined(PERIDOT_USER_VA_43BIT)
++	/* Hardware TTBR0 is 43-bit; software PMAP stays within 38 VA bits. */
++	.pta_va_valid_mask = ARM_PTE_REGION_MASK(T0SZ_BOOT),
++#else /* !defined(PERIDOT_USER_VA_43BIT) */
+ 	.pta_va_valid_mask = ARM_PTE_T0_REGION_MASK(TCR_EL1_4KB),
++#endif /* defined(PERIDOT_USER_VA_43BIT) */
+ };
+ 
+ const struct page_table_attr pmap_pt_attr_16k = {
+@@ -3011,6 +3016,9 @@ pmap_create_options_internal(
+ 	unsigned        i;
+ 	unsigned        tte_index_max;
+ 	pmap_t          p;
++#if defined(PERIDOT_USER_VA_43BIT)
++	tt_entry_t     *l0;
++#endif /* defined(PERIDOT_USER_VA_43BIT) */
+ 	bool is_64bit = flags & PMAP_CREATE_64BIT;
+ #if defined(HAS_APPLE_PAC)
+ 	bool disable_jop = flags & PMAP_CREATE_DISABLE_JOP;
+@@ -3099,20 +3107,52 @@ pmap_create_options_internal(
+ 	tte_index_max = ((unsigned)pmap_root_alloc_size(p) / sizeof(tt_entry_t));
+ 
+ 
++#if defined(PERIDOT_USER_VA_43BIT)
++	/* The software L1 is also the child of a hardware L0, so it must own a
++	 * complete and 4 KiB-aligned physical page. */
++#if XNU_MONITOR
++	p->tte = pmap_tt1_allocate(p, PAGE_SIZE, PMAP_TT_ALLOCATE_NOWAIT);
++#else
++	p->tte = pmap_tt1_allocate(p, PAGE_SIZE, 0);
++#endif
++#else /* !defined(PERIDOT_USER_VA_43BIT) */
+ #if XNU_MONITOR
+ 	p->tte = pmap_tt1_allocate(p, pmap_root_alloc_size(p), PMAP_TT_ALLOCATE_NOWAIT);
+ #else
+ 	p->tte = pmap_tt1_allocate(p, pmap_root_alloc_size(p), 0);
+ #endif
++#endif /* defined(PERIDOT_USER_VA_43BIT) */
+ 	if (!(p->tte)) {
+ 		local_kr = KERN_RESOURCE_SHORTAGE;
+ 		goto tt1_alloc_fail;
+ 	}
+ 
++#if defined(PERIDOT_USER_VA_43BIT)
++	/* p->tte stays the software L1 root; hardware TTBR0 walks an L0 page. */
++#if XNU_MONITOR
++	l0 = pmap_tt1_allocate(p, PAGE_SIZE, PMAP_TT_ALLOCATE_NOWAIT);
++#else
++	l0 = pmap_tt1_allocate(p, PAGE_SIZE, 0);
++#endif
++	if (!l0) {
++		pmap_tt1_deallocate(p, p->tte, PAGE_SIZE, 0);
++		local_kr = KERN_RESOURCE_SHORTAGE;
++		goto tt1_alloc_fail;
++	}
++	/* Whole L1 pages are used so indexes 256..511 are hardware faults. */
++	bzero(p->tte, PAGE_SIZE);
++	bzero(l0, PAGE_SIZE);
++	l0[0] = (ml_static_vtop((vm_offset_t)p->tte) & ARM_TTE_TABLE_MASK) |
++	    ARM_TTE_BOOT_TABLE;
++	/* Publish the fully initialized tables before TTBR0 can observe them. */
++	FLUSH_PTE();
++	p->ttep = ml_static_vtop((vm_offset_t)l0);
++#else /* !defined(PERIDOT_USER_VA_43BIT) */
+ 	p->ttep = ml_static_vtop((vm_offset_t)p->tte);
++#endif /* defined(PERIDOT_USER_VA_43BIT) */
+ 	PMAP_TRACE(4, PMAP_CODE(PMAP__TTE), VM_KERNEL_ADDRHIDE(p), VM_KERNEL_ADDRHIDE(p->min), VM_KERNEL_ADDRHIDE(p->max), p->ttep);
+ 
+-	/* nullify the translation table */
++	/* nullify the software root table entries used by the 38-bit VA window */
+ 	for (i = 0; i < tte_index_max; i++) {
+ 		p->tte[i] = ARM_TTE_TYPE_FAULT;
+ 	}
+@@ -3341,6 +3381,9 @@ pmap_destroy_internal(
+ 	validate_pmap(pmap);
+ 
+ 	__unused const pt_attr_t * const pt_attr = pmap_get_pt_attr(pmap);
++#if defined(PERIDOT_USER_VA_43BIT)
++	tt_entry_t *l0 = NULL;
++#endif /* defined(PERIDOT_USER_VA_43BIT) */
+ 
+ 	int32_t ref_count = os_atomic_dec(&pmap->ref_count, release);
+ 	if (ref_count > 0) {
+@@ -3393,13 +3436,21 @@ pmap_destroy_internal(
+ 	 */
+ 	pmap_deallocate_all_leaf_tts(pmap, pmap->tte, pt_attr_root_level(pt_attr));
+ 
+-
+-
++#if defined(PERIDOT_USER_VA_43BIT)
++	/* Unlink the hardware root before flushing this pmap from every TLB.
++	 * Keep both root pages alive until the flush has completed. */
++	if (pmap->tte && pmap->ttep) {
++		l0 = (tt_entry_t *)phystokv(pmap->ttep);
++		l0[0] = ARM_TTE_TYPE_FAULT;
++		FLUSH_PTE();
++	}
++#else /* !defined(PERIDOT_USER_VA_43BIT) */
+ 	if (pmap->tte) {
+ 		pmap_tt1_deallocate(pmap, pmap->tte, pmap_root_alloc_size(pmap), 0);
+ 		pmap->tte = (tt_entry_t *) NULL;
+ 		pmap->ttep = 0;
+ 	}
++#endif /* defined(PERIDOT_USER_VA_43BIT) */
+ 
+ 	assert((tt_free_entry_t*)pmap->tt_entry_free == NULL);
+ 
+@@ -3420,6 +3471,17 @@ pmap_destroy_internal(
+ 		}
+ 	}
+ 
++#if defined(PERIDOT_USER_VA_43BIT)
++	if (pmap->tte) {
++		if (l0 != NULL) {
++			pmap_tt1_deallocate(pmap, l0, PAGE_SIZE, 0);
++		}
++		pmap_tt1_deallocate(pmap, pmap->tte, PAGE_SIZE, 0);
++		pmap->tte = (tt_entry_t *) NULL;
++		pmap->ttep = 0;
++	}
++#endif /* defined(PERIDOT_USER_VA_43BIT) */
++
+ 	pmap_check_ledgers(pmap);
+ 
+ 	if (pmap->nested_region_unnested_table_bitmap) {
+@@ -12961,7 +13023,10 @@ pmap_query_page_info(
+ uint32_t
+ pmap_user_va_bits(pmap_t pmap __unused)
+ {
+-#if __ARM_MIXED_PAGE_SIZE__
++#if defined(PERIDOT_USER_VA_43BIT)
++	/* Hardware TTBR0 uses 43-bit VA; the software PMAP still manages 38. */
++	return 64 - T0SZ_BOOT;
++#elif __ARM_MIXED_PAGE_SIZE__
+ 	uint64_t tcr_value = pmap_get_pt_attr(pmap)->pta_tcr_value;
+ 	return 64 - ((tcr_value >> TCR_T0SZ_SHIFT) & TCR_TSZ_MASK);
+ #else
+diff --git a/osfmk/arm64/arm_vm_init.c b/osfmk/arm64/arm_vm_init.c
+index 01ab93b..b285181 100644
+--- a/osfmk/arm64/arm_vm_init.c
++++ b/osfmk/arm64/arm_vm_init.c
+@@ -84,6 +84,11 @@ extern vm_offset_t physmap_vtop;
+  * the bootstrap page tables.
+  */
+ SECURITY_READ_ONLY_LATE(uint8_t) bootstrap_pagetables[BOOTSTRAP_TABLE_SIZE] __attribute__((aligned(ARM_PGBYTES)));
++#if defined(PERIDOT_USER_VA_43BIT)
++/* Hardware TTBR0 root.  Keep it out of __DATA_CONST so the fixed bootstrap
++ * pool does not force the prelinked DATA_CONST window beyond its hard limit. */
++uint64_t bootstrap_l0[512] __attribute__((aligned(ARM_PGBYTES)));
++#endif
+ 
+ /*
+  * Denotes the end of xnu.
+diff --git a/osfmk/arm64/proc_reg.h b/osfmk/arm64/proc_reg.h
+index 51fdc9d..2216386 100644
+--- a/osfmk/arm64/proc_reg.h
++++ b/osfmk/arm64/proc_reg.h
+@@ -97,6 +97,27 @@
+ #endif /* __ARM_42BIT_PA_SPACE__ */
+ #endif /* !CONFIG_SPTM */
+ 
++#if defined(BCM2837) && HAS_NATIVE_PAC && !__ARM_16K_PG__
++/*
++ * Apple's 4 KiB arm64e user pointers use 43 VA bits, leaving bits 43..63 for
++ * pointer authentication.  Keep XNU's 38-bit software PMAP window and the
++ * 26-bit TTBR1 geometry, and add a single-entry hardware L0 for TTBR0.
++ */
++#define PERIDOT_USER_VA_43BIT 1
++#endif
++
++#if defined(PERIDOT_USER_VA_43BIT)
++#if CONFIG_SPTM
++#error PERIDOT_USER_VA_43BIT does not support SPTM
++#endif
++#if __ARM_MIXED_PAGE_SIZE__
++#error PERIDOT_USER_VA_43BIT requires fixed 4 KiB page tables
++#endif
++#if __ARM_KERNEL_PROTECT__
++#error PERIDOT_USER_VA_43BIT has not been audited for kernel protection
++#endif
++#endif
++
+ /* For arm platforms, create one pset per cluster */
+ #define MAX_PSETS MAX_CPU_CLUSTERS
+ 
+@@ -1125,6 +1146,12 @@
+ #define T1SZ_BOOT T0SZ_BOOT
+ #endif /* HAS_ARM_INDEPENDENT_TNSZ */
+ 
++#if defined(PERIDOT_USER_VA_43BIT)
++#define TCR_T0SZ_HW_BOOT 21ULL
++#else /* !defined(PERIDOT_USER_VA_43BIT) */
++#define TCR_T0SZ_HW_BOOT T0SZ_BOOT
++#endif /* defined(PERIDOT_USER_VA_43BIT) */
++
+ #if __ARM_42BIT_PA_SPACE__
+ #define TCR_IPS_VALUE TCR_IPS_42BITS
+ #else /* !__ARM_42BIT_PA_SPACE__ */
+@@ -1145,7 +1172,7 @@
+ 
+ #define TCR_EL1_BASE \
+ 	(TCR_IPS_VALUE | TCR_SH0_OUTER | TCR_ORGN0_WRITEBACK |         \
+-	 TCR_IRGN0_WRITEBACK | (T0SZ_BOOT << TCR_T0SZ_SHIFT) |          \
++	 TCR_IRGN0_WRITEBACK | (TCR_T0SZ_HW_BOOT << TCR_T0SZ_SHIFT) |     \
+ 	 TCR_SH1_OUTER | TCR_ORGN1_WRITEBACK | \
+ 	 TCR_IRGN1_WRITEBACK | (TCR_TG1_GRANULE_SIZE) |                 \
+ 	 TCR_TBI0_TOPBYTE_IGNORED | (TCR_TBID0_ENABLE) | TCR_E0PD_VALUE | \
+diff --git a/osfmk/arm64/start.s b/osfmk/arm64/start.s
+index 67e800a..0f66cec 100644
+--- a/osfmk/arm64/start.s
++++ b/osfmk/arm64/start.s
+@@ -368,7 +368,11 @@ start_cpu:
+ 	ldr		x22, [x20, BA_VIRT_BASE]			// Get the kernel virt base
+ 	ldr		x23, [x20, BA_PHYS_BASE]			// Get the kernel phys base
+ 	ldr		x24, [x20, BA_MEM_SIZE]				// Get the physical memory size
++#if defined(PERIDOT_USER_VA_43BIT)
++	adrp	x25, EXT(bootstrap_l0)@page
++#else
+ 	adrp	x25, EXT(bootstrap_pagetables)@page	// Get the start of the page tables
++#endif
+ 	ldr		x26, [x20, BA_BOOT_FLAGS]			// Get the kernel boot flags
+ 
+ 
+@@ -482,7 +486,14 @@ start_cpu:
+ 	/* allocate an L2 table */
+ 3:	add	$4, $4, PGBYTES
+ 	/* Refuse before a new table can overwrite adjacent kernel globals. */
++#if defined(PERIDOT_USER_VA_43BIT)
++	/* x25 is the separate TTBR0 L0; bound the legacy bootstrap table pool. */
++	adrp $6, EXT(bootstrap_pagetables)@page
++	add $6, $6, EXT(bootstrap_pagetables)@pageoff
++	add $6, $6, #(BOOTSTRAP_TABLE_BYTES >> 12), lsl #12
++#else
+ 	add $6, x25, #(BOOTSTRAP_TABLE_BYTES >> 12), lsl #12
++#endif
+ 	cmp $4, $6
+ 	b.hs Lbootstrap_tables_exhausted
+ 
+@@ -564,7 +575,11 @@ LEXT(start_first_cpu)
+ 	ldr		x22, [x20, BA_VIRT_BASE]			// Get the kernel virt base
+ 	ldr		x23, [x20, BA_PHYS_BASE]			// Get the kernel phys base
+ 	ldr		x24, [x20, BA_MEM_SIZE]				// Get the physical memory size
++#if defined(PERIDOT_USER_VA_43BIT)
++	adrp	x25, EXT(bootstrap_l0)@page
++#else
+ 	adrp	x25, EXT(bootstrap_pagetables)@page	// Get the start of the page tables
++#endif
+ 	ldr		x26, [x20, BA_BOOT_FLAGS]			// Get the kernel boot flags
+ 
+ 	// Clear the registers that will be used to store the userspace thread pointer and CPU number.
+@@ -614,15 +629,28 @@ LEXT(start_first_cpu)
+ 
+ 	// Invalidate all entries in the bootstrap page tables
+ 	mov		x0, #(ARM_TTE_EMPTY)				// Load invalid entry template
++#if defined(PERIDOT_USER_VA_43BIT)
++	adrp	x1, EXT(bootstrap_pagetables)@page	// Start at the contiguous V=P/KVA pool
++	add		x1, x1, EXT(bootstrap_pagetables)@pageoff
++#else
+ 	mov		x1, x25								// Start at V=P pagetable root
++#endif
+ 	mov		x2, #(BOOTSTRAP_TABLE_BYTES / ARM_PGBYTES)
+ 	lsl		x2, x2, #(ARM_PGSHIFT - TTE_SHIFT) // Clear the whole reserved pool
+ 
+ Linvalidate_bootstrap:							// do {
+ 	str		x0, [x1], #(1 << TTE_SHIFT)			//   Invalidate and advance
+ 	subs	x2, x2, #1							//   entries--
+-	b.ne	Linvalidate_bootstrap				// } while (entries != 0)
+-
++	b.ne	Linvalidate_bootstrap						// } while (entries != 0)
++#if defined(PERIDOT_USER_VA_43BIT)
++	/* Clear the separately allocated hardware L0 page. */
++	mov		x1, x25
++	mov		x2, #(TTE_PGENTRIES)
++Linvalidate_bootstrap_l0:
++	str		x0, [x1], #(1 << TTE_SHIFT)
++	subs	x2, x2, #1
++	b.ne	Linvalidate_bootstrap_l0
++#endif
+ 	/*
+ 	 * In order to reclaim memory on targets where TZ0 (or some other entity)
+ 	 * must be located at the base of memory, iBoot may set the virtual and
+@@ -684,7 +712,12 @@ Lkernelcache_base_found:
+ 	 * slide, we need 1xL1 and up to 3xL2 pages (1GB mapped per L1 entry), so
+ 	 * 8 total pages for V=P and KVA.
+ 	 */
++#if defined(PERIDOT_USER_VA_43BIT)
++	adrp	x1, EXT(bootstrap_pagetables)@page
++	add		x1, x1, EXT(bootstrap_pagetables)@pageoff
++#else
+ 	mov		x1, x25
++#endif
+ 	add		x3, x1, PGBYTES
+ 	mov		x2, x3
+ 
+@@ -706,6 +739,15 @@ Lbootstrap_tables_exhausted:
+ 	// the early debugger rather than corrupting memory or forging a map.
+ 	b Lbootstrap_tables_exhausted
+ Lbootstrap_tables_ready:
++#if defined(PERIDOT_USER_VA_43BIT)
++	/* TTBR0 walks the one-entry L0, which routes VA[47:39]==0 to the V=P L1. */
++	adrp	x1, EXT(bootstrap_pagetables)@page
++	add		x1, x1, EXT(bootstrap_pagetables)@pageoff
++	and		x0, x1, #(ARM_TTE_TABLE_MASK)
++	mov		x2, #(ARM_TTE_BOOT_TABLE)
++	orr		x0, x0, x2
++	str		x0, [x25]
++#endif
+ 	/* Ensure TTEs are visible */
+ 	dsb		ish
+ 
+@@ -721,7 +763,7 @@ Lbootstrap_tables_ready:
+  *	x21 - zero on cold boot, PA of cpu data on warm reset
+  *	x22 - Kernel virtual base
+  *	x23 - Kernel physical base
+- *	x25 - PA of the V=P pagetable root
++ *	x25 - PA of the TTBR0 root (L0 for 43-bit VA, otherwise the V=P L1)
+  *	 lr - KVA of C init routine
+  *	 sp - SP_EL0 selected
+  *
+@@ -755,7 +797,13 @@ common_start:
+ 	mov		x19, lr
+ 	bl		EXT(set_mmu_ttb)
+ 	mov		lr, x19
++#if defined(PERIDOT_USER_VA_43BIT)
++	adrp	x0, EXT(bootstrap_pagetables)@page
++	add		x0, x0, EXT(bootstrap_pagetables)@pageoff
++	add		x0, x0, PGBYTES
++#else
+ 	add		x0, x25, PGBYTES
++#endif
+ 	and		x0, x0, #(TTBR_BADDR_MASK)
+ 	MSR_TTBR1_EL1_X0
+ 

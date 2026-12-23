@@ -1,0 +1,31 @@
+diff --git a/osfmk/arm64/machine_routines_asm.s b/osfmk/arm64/machine_routines_asm.s
+index 671dc50..daaaf8a 100644
+--- a/osfmk/arm64/machine_routines_asm.s
++++ b/osfmk/arm64/machine_routines_asm.s
+@@ -367,14 +367,24 @@ LEXT(set_vbar_el1)
+ 	.globl EXT(set_tcr)
+ LEXT(set_tcr)
+ 	ARM64_PROLOG
+-#if defined(APPLE_ARM64_ARCH_FAMILY)
++#if defined(PERIDOT_USER_VA_43BIT) || defined(APPLE_ARM64_ARCH_FAMILY)
+ #if DEBUG || DEVELOPMENT
++#if defined(PERIDOT_USER_VA_43BIT)
++	// TTBR0 uses 43 hardware VA bits while TTBR1 retains kernel width.
++	and		x1, x0, #(TCR_TSZ_MASK << TCR_T0SZ_SHIFT)
++	cmp		x1, #(TCR_T0SZ_HW_BOOT << TCR_T0SZ_SHIFT)
++	b.ne	L_set_tcr_panic
++	ubfx	x1, x0, #TCR_T1SZ_SHIFT, #6
++	cmp		x1, #T1SZ_BOOT
++	b.ne	L_set_tcr_panic
++#else /* !defined(PERIDOT_USER_VA_43BIT) */
+ 	// Assert that T0Z is always equal to T1Z
+ 	eor		x1, x0, x0, lsr #(TCR_T1SZ_SHIFT - TCR_T0SZ_SHIFT)
+ 	and		x1, x1, #(TCR_TSZ_MASK << TCR_T0SZ_SHIFT)
+ 	cbnz	x1, L_set_tcr_panic
++#endif /* defined(PERIDOT_USER_VA_43BIT) */
+ #endif /* DEBUG || DEVELOPMENT */
+-#endif /* defined(APPLE_ARM64_ARCH_FAMILY) */
++#endif /* defined(PERIDOT_USER_VA_43BIT) || defined(APPLE_ARM64_ARCH_FAMILY) */
+ #if defined(KERNEL_INTEGRITY_KTRR)
+ 	mov		x1, lr
+ 	bl		EXT(pinst_set_tcr)

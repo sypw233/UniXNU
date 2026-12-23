@@ -4,7 +4,9 @@
 #
 #  The protocol reads the Advanced Logger in-memory log and pages it out as QR
 #  codes on the panel. Power exits, volume keys page, and pages rotate when
-#  idle.
+#  idle. The footer also prints a compact diag:// address containing the
+#  OneSend session, frame sequence, frame count and payload checksum so a
+#  low-resolution photograph remains useful when QR decoding fails.
 #
 #  Copyright (c) 2026, UniXNU contributors. All rights reserved.
 #  SPDX-License-Identifier: BSD-2-Clause-Patent

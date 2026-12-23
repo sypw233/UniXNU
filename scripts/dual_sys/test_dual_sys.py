@@ -18,9 +18,32 @@ import uuid
 import zlib
 
 from gpt import GPT, size_bytes
-from partition import ADB, expected_blocks, prepare
+from partition import ADB, expected_blocks, identity, prepare
 
 HERE = Path(__file__).resolve().parent
+
+
+class OrangeFoxTests(unittest.TestCase):
+    def test_recovery_identity(self):
+        replies = {
+            'id -u': '0', 'getprop ro.orangefox.boot': '1',
+            'getprop ro.orangefox.release.version': 'R12.0',
+            'getprop ro.product.device': 'peridot', 'getprop ro.twrp.fastbootd': '0',
+            'getprop twrp.all.users.decrypted': 'true', 'getprop ro.serialno': 'unit',
+            'readlink -f /dev/block/by-name/userdata': '/dev/block/sda31',
+            'readlink -f /sys/class/block/sda31': '/sys/block/sda/sda31',
+            'cat /sys/class/block/sda31/partition': '31',
+            'blockdev --getss /dev/block/sda': '4096',
+            'blockdev --getsize64 /dev/block/sda': '253747003392',
+        }
+        adb = SimpleNamespace(serial='unit', shell=lambda cmd: replies.get(cmd, ''))
+        self.assertEqual(identity(adb)['twrp'], 'OrangeFox R12.0')
+        for key, value in [('ro.orangefox.boot', '0'), ('ro.orangefox.release.version', ''),
+                           ('ro.product.device', 'other'), ('ro.twrp.fastbootd', '1'),
+                           ('twrp.all.users.decrypted', 'false'), ('sys.boot_completed', '1')]:
+            with self.subTest(key=key), patch.dict(replies, {'getprop ' + key: value}):
+                with self.assertRaises(ValueError):
+                    identity(adb)
 
 
 def fixture(sector=4096, count=128, total=None, user_start=None):

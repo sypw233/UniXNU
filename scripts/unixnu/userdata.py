@@ -87,10 +87,15 @@ def build(ctx, dry_run=False):
     spec = ctx.board.get('userdata')
     if not spec:
         raise Error('board.toml has no [userdata]')
-    if platform.system() == 'Darwin':
-        tool('hdiutil', 'the disk images are attached with macOS hdiutil')
+    if not dry_run:
+        first, last, sector = spec.get('first_lba'), spec.get('last_lba'), spec.get('lba_bytes', 4096)
+        if (type(first) is not int or type(last) is not int or first < 0 or last < first
+                or sector not in (512, 4096)):
+            raise Error('userdata requires verified first_lba, last_lba and sector size for this device')
+        capacity = (last - first + 1) * sector
+        if platform.system() == 'Darwin':
+            tool('hdiutil', 'the disk images are attached with macOS hdiutil')
     source = Ipsw(ctx)
-    capacity = (spec['last_lba'] - spec['first_lba'] + 1) * spec.get('lba_bytes', 4096)
     windows = []
     for window in spec.get('windows', []):
         try:
@@ -110,6 +115,10 @@ def build(ctx, dry_run=False):
         log('userdata: dry run, nothing extracted or written')
         return None
     sources = [(window['name'], source.disk_image(window['component'])) for window in windows]
+    return pack(ctx, sources, capacity, 'remote' if source.remote else 'local')
+
+
+def pack(ctx, sources, capacity, origin, *, host_only=False):
     layout, cursor = [], MIB
     for name, dmg in sources:
         size = image_size(dmg)
@@ -177,9 +186,13 @@ def build(ctx, dry_run=False):
     data = {'image_bytes': total, 'image_sha256': sha256_file(image), 'manifest_sha256': hashlib.sha256(bytes(header)).hexdigest(),
             'windows': [{'name': n, 'offset': o, 'size': s, 'sha256': d.hex()} for n, o, s, d in entries],
             'objects': [{'name': n, 'offset': o, 'size': s, 'sha256': d.hex()} for n, o, s, d in object_entries],
-            'userdata_bytes': capacity, 'flash_command': f'fastboot flash userdata {image}',
-            'source': 'remote' if source.remote else 'local', 'hardware_tested': False}
+            'userdata_bytes': capacity, 'source': origin, 'hardware_tested': False}
+    if host_only:
+        data['flash_supported'] = False
+    else:
+        data['flash_command'] = f'fastboot flash userdata {image}'
     report.write_text(json.dumps(data, indent=2) + '\n')
     log(f'userdata: {image}')
-    log(f'flash it yourself with: {data["flash_command"]}')
+    if not host_only:
+        log(f'flash it yourself with: {data["flash_command"]}')
     return image

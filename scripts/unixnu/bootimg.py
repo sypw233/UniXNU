@@ -61,6 +61,33 @@ def patch_dtb(dtb, nodes, scratch):
     return work.read_bytes()
 
 
+def sync_initrd(dtb, image, length, scratch):
+    """Point the device tree's initrd cells at the v0 ramdisk the boot header describes."""
+    if image['header_version'] != 0:
+        raise Error('sync_initrd requires a v0 image')
+    work = scratch / 'initrd.dtb'
+    work.write_bytes(dtb)
+    fdtput, fdtget = tool('fdtput'), tool('fdtget')
+    try:
+        names = run([fdtget, '-p', work, '/chosen'], capture=True).splitlines()
+    except Error:
+        run([fdtput, '-c', work, '/chosen'], capture=True)
+        names = run([fdtget, '-p', work, '/chosen'], capture=True).splitlines()
+    start = image['base'] + image['ramdisk_offset']
+    if not 0 <= start <= start + length < 1 << 32:
+        raise Error('v0 initrd does not fit the 32-bit load window')
+    for suffix, addr in [('start', start), ('end', start + length)]:
+        key = 'linux,initrd-' + suffix
+        if length:
+            run([fdtput, '-t', 'x', work, '/chosen', key, '0', hex(addr)], capture=True)
+            cells = run([fdtget, '-t', 'x', work, '/chosen', key], capture=True).split()
+            if [int(c, 16) for c in cells] != [0, addr]:
+                raise Error(f'bad initrd address: {key}')
+        elif key in names:
+            run([fdtput, '-d', work, '/chosen', key], capture=True)
+    return work.read_bytes()
+
+
 def settings(ctx, uefi):
     fw = ctx.board.get('firmware', {})
     config = load_toml(uefi / 'Resources/Configs' / f'{fw["config"]}.toml') if fw.get('config') else {}
@@ -102,6 +129,10 @@ def build(ctx, uefi, fd, dtb, ramdisk=None, output=None):
             shim = compile_shim(uefi, base, size, requires_header, scratch)
             if append_dtb:
                 tree = patch_dtb(Path(dtb).read_bytes(), ctx.board.get('bootimg', {}).get('dtb_node', []), scratch)
+                if ctx.board.get('bootimg', {}).get('sync_initrd'):
+                    if ramdisk and not Path(ramdisk).is_file():
+                        raise Error(f'ramdisk not found: {ramdisk}')
+                    tree = sync_initrd(tree, image, Path(ramdisk).stat().st_size if ramdisk else 0, scratch)
                 if tree[:4] != b'\xd0\x0d\xfe\xed' or struct.unpack_from('>I', tree, 4)[0] != len(tree):
                     raise Error('invalid compiled device tree')
             else:

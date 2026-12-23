@@ -1,0 +1,18 @@
+diff --git a/osfmk/vm/vm_shared_region_pager.c b/osfmk/vm/vm_shared_region_pager.c
+--- a/osfmk/vm/vm_shared_region_pager.c
++++ b/osfmk/vm/vm_shared_region_pager.c
+@@ -236,6 +236,14 @@
+ 		} else {
+ 			new->srk_jop_key = ml_default_jop_pid();
+ 		}
++#if HAS_NATIVE_PAC
++		/* The native default PID may be zero, which the shared pager
++		 * reserves for unsigned pages. Allocate the region ID once and
++		 * keep the normal inherited-key consistency check below. */
++		if (new->srk_jop_key == 0) {
++			new->srk_jop_key = generate_jop_key();
++		}
++#endif
+ 
+ 		goto again;
+ 	}

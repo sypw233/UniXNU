@@ -26,6 +26,17 @@ flowchart TD
 
 共享代码在 UniXNU 及其组件仓库中。SoC 仓库提供平台支持，设备仓库提供板级配置、驱动和打包。各层交接细节见[启动链](/zh/concepts/boot-chain)。
 
+Redmi Turbo 3 的 iOS 27 本地构建和当前限制见 [peridot 适配记录](/zh/porting/peridot-ios27)。
+临时启动中的 Fastboot、fastbootd 和 USB 端点处理见 [peridot Fastboot 记录](/zh/porting/peridot-fastboot)。
+低清晰度摄像头替代方案和其他 UniXNU 设备的诊断通道比较见
+[peridot 诊断通道研究](/zh/porting/peridot-observability-research)。
+Redmi K90 的 Metal-on-Adreno 直连实现、120 fps 证据和 peridot 参考方向见
+[peridot GPU 路线参考](/zh/porting/peridot-gpu-k90-reference)。
+同 SoC（SM8635）、同型号和同 GPU/cliffs 家族公开项目中对 peridot iOS 27 有用的改动与优先级见
+[peridot SM8635 参考项目改动清单](/zh/porting/peridot-sm8635-reference-findings)。
+当前进入桌面的最短执行顺序、暂存事项和验收条件见
+[peridot 桌面推进路径](/zh/porting/desktop-critical-path)。
+
 ## 下一步
 
 按顺序阅读[移植设备](/zh/porting/steps)。移植 macOS 时同时阅读 [macOS 配置](/zh/porting/macos)。

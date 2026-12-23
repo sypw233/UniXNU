@@ -1,0 +1,33 @@
+--- a/iokit/DriverKit/Makefile
++++ b/iokit/DriverKit/Makefile
+@@ -60,6 +60,11 @@
+ 	%.h : %.iig
+ 	@$(LOG_IIG) "$@"
+ 	$(_v)$(IIG) --def $< --header $@ --impl $(patsubst %.h,%.iig.cpp,$@) --framework-name DriverKit ${OTHER_IIG_FLAGS} -- ${OTHER_IIG_CFLAGS} $(_vstdout)
++	@# Keep the handler type at the call boundary. The portable IIG member
++	@# cast produces different arm64e signing and call discriminators.
++	$(_v)if [ "$(@F)" = IOService.h ]; then \
++	    python3 $(SRCROOT)/iokit/DriverKit/peridot_handlers.py $(patsubst %.h,%.iig.cpp,$@); \
++	fi
+ 
+ $(GENERATED_IMPL) : $(GENERATED_HEADERS)
+ 
+--- /dev/null
++++ b/iokit/DriverKit/peridot_handlers.py
+@@ -0,0 +1,16 @@
++from pathlib import Path
++import sys
++
++path = Path(sys.argv[1])
++source = path.read_text()
++for op in ('Create', 'Set', 'Copy'):
++    name = 'StateNotificationItem' + op
++    old = (f'SimpleMemberFunctionCast(IOService::{name}_Handler, *self, '
++           f'&IOService::{name}_Impl)')
++    if source.count(old) != 1:
++        raise SystemExit('Unexpected IIG handler: ' + name)
++    # _Dispatch passes self as target. Preserve the generated Invoke checks.
++    new = (f'[](OSMetaClassBase *target, IOService_{name}_Args) -> kern_return_t {{ '
++           f'return static_cast<IOService *>(target)->{name}_Impl(itemName, value); }}')
++    source = source.replace(old, new)
++path.write_text(source)

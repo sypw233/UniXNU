@@ -20,6 +20,9 @@
 ../../../../../patches/xnu-12377/native-pac-keys.patch
 ../../../../../patches/xnu-12377/native-pac-arm64-user-jop.patch
 ../../../../../patches/xnu-12377/native-at-par-sync.patch
+../../../../../patches/xnu-12377/native-pac-user-43bit.patch
+../../../../../patches/xnu-12377/peridot-set-tcr-43bit.patch
+../../../../../patches/xnu-12377/native-pac-shared-region.patch
 ../../../../../patches/xnu-12377/public-entitlements-v2-header.patch
 ../../../../../patches/xnu-12377/no-apple-cpu-counters.patch
 ../../../../../patches/xnu-12377/apple-only-core-type.patch
