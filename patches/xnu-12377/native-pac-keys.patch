@@ -56,7 +56,7 @@ diff --git a/osfmk/arm64/pac_asm.h b/osfmk/arm64/pac_asm.h
  
  /* BEGIN IGNORE CODESTYLE */
  
-@@ -146,6 +150,43 @@
+@@ -146,6 +150,58 @@
   *   tmp2 - scratch register
   */
  .macro PAC_INIT_KEY_STATE	tmp, tmp2
@@ -74,17 +74,30 @@ diff --git a/osfmk/arm64/pac_asm.h b/osfmk/arm64/pac_asm.h
 +	 * has to be observed by every later CPU; a race, an aliasing difference
 +	 * or a warm re-entry is enough to leave CPUs with different keys. Fixed
 +	 * keys make the key state a pure function of the build. Clobbers x2-x6.
++	 *
++	 * The body is exactly 47 instructions (188 bytes), the size of the
++	 * previous CNTPCT derivation: the fileset pairing pin is keyed on native
++	 * addresses, so a different code size shifts every later symbol and
++	 * invalidates the pinned restored pairs, which stubs ApplePMGR and
++	 * breaks the UFS root path. Four keys therefore keep a zero low
++	 * halfword and are built with movz plus two movk.
 +	 */
 +	MOV64	x2, 0x0f1e2d3c4b5a6978
-+	MOV64	x3, 0x8796a5b4c3d2e1f0
++	movz	x3, #0x8796, lsl #48
++	movk	x3, #0xa5b4, lsl #32
++	movk	x3, #0xc3d2, lsl #16
 +	msr		APIAKeyLo_EL1, x2
 +	msr		APIAKeyHi_EL1, x3
 +	MOV64	x2, 0x1122334455667788
-+	MOV64	x3, 0x99aabbccddeeff00
++	movz	x3, #0x99aa, lsl #48
++	movk	x3, #0xbbcc, lsl #32
++	movk	x3, #0xddee, lsl #16
 +	msr		APIBKeyLo_EL1, x2
 +	msr		APIBKeyHi_EL1, x3
 +	MOV64	x2, 0x0badc0de12345678
-+	MOV64	x3, 0xfeedface87654321
++	movz	x3, #0xfeed, lsl #48
++	movk	x3, #0xface, lsl #32
++	movk	x3, #0x8765, lsl #16
 +	msr		APDAKeyLo_EL1, x2
 +	msr		APDAKeyHi_EL1, x3
 +	MOV64	x2, 0x00ff00ff00ff00ff
@@ -92,7 +105,9 @@ diff --git a/osfmk/arm64/pac_asm.h b/osfmk/arm64/pac_asm.h
 +	msr		APDBKeyLo_EL1, x2
 +	msr		APDBKeyHi_EL1, x3
 +	MOV64	x2, 0x5a5a5a5a5a5a5a5a
-+	MOV64	x3, 0xa5a5a5a5a5a5a5a5
++	movz	x3, #0xa5a5, lsl #48
++	movk	x3, #0xa5a5, lsl #32
++	movk	x3, #0xa5a5, lsl #16
 +	msr		APGAKeyLo_EL1, x2
 +	msr		APGAKeyHi_EL1, x3
 +	isb		sy
