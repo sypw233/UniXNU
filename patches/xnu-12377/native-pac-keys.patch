@@ -56,61 +56,74 @@ diff --git a/osfmk/arm64/pac_asm.h b/osfmk/arm64/pac_asm.h
  
  /* BEGIN IGNORE CODESTYLE */
  
-@@ -146,6 +150,58 @@
+@@ -146,6 +150,71 @@
   *   tmp2 - scratch register
   */
  .macro PAC_INIT_KEY_STATE	tmp, tmp2
 +#if HAS_NATIVE_PAC
 +	/*
-+	 * Deterministic key set. Every CPU that comes through here must program
-+	 * exactly the same key registers: a thread signs its return address on
-+	 * one CPU and authenticates it on another, so any per-CPU difference
-+	 * surfaces as an autibsp/autdbsp PAC failure (ESR EC 0x1C) in otherwise
-+	 * healthy code.
++	 * Bring-up diagnostic: leave every PAC key register at its reset value.
 +	 *
-+	 * The previous implementation derived the keys on the first CPU from
-+	 * CNTPCT_EL0 and published them through native_pac_keys plus a ready
-+	 * word. That handshake runs in the V=P trampoline with the MMU off and
-+	 * has to be observed by every later CPU; a race, an aliasing difference
-+	 * or a warm re-entry is enough to leave CPUs with different keys. Fixed
-+	 * keys make the key state a pure function of the build. Clobbers x2-x6.
++	 * PAC keys are per-CPU registers. The boot CPU reaches this macro through
++	 * common_start, but with CONFIG_SPTM the secondary CPUs enter the C
++	 * arm_init_cpu() directly and never run this macro, so any key programmed
++	 * here is only visible on CPU0. A thread that signs a return address (or a
++	 * context pointer) on one CPU and authenticates it on another then fails
++	 * with ESR EC 0x1C (autibsp/autda), which is what the root-trust image hit
++	 * about one second into the boot.
 +	 *
-+	 * The body is exactly 47 instructions (188 bytes), the size of the
-+	 * previous CNTPCT derivation: the fileset pairing pin is keyed on native
-+	 * addresses, so a different code size shifts every later symbol and
-+	 * invalidates the pinned restored pairs, which stubs ApplePMGR and
-+	 * breaks the UFS root path. Four keys therefore keep a zero low
-+	 * halfword and are built with movz plus two movk.
++	 * Programming nothing keeps every CPU on the same reset key state. The
++	 * body stays 47 instructions (188 bytes) so the fileset pairing pin, which
++	 * is keyed on native addresses, keeps its restored pairs and ApplePMGR
++	 * stays linked.
 +	 */
-+	MOV64	x2, 0x0f1e2d3c4b5a6978
-+	movz	x3, #0x8796, lsl #48
-+	movk	x3, #0xa5b4, lsl #32
-+	movk	x3, #0xc3d2, lsl #16
-+	msr		APIAKeyLo_EL1, x2
-+	msr		APIAKeyHi_EL1, x3
-+	MOV64	x2, 0x1122334455667788
-+	movz	x3, #0x99aa, lsl #48
-+	movk	x3, #0xbbcc, lsl #32
-+	movk	x3, #0xddee, lsl #16
-+	msr		APIBKeyLo_EL1, x2
-+	msr		APIBKeyHi_EL1, x3
-+	MOV64	x2, 0x0badc0de12345678
-+	movz	x3, #0xfeed, lsl #48
-+	movk	x3, #0xface, lsl #32
-+	movk	x3, #0x8765, lsl #16
-+	msr		APDAKeyLo_EL1, x2
-+	msr		APDAKeyHi_EL1, x3
-+	MOV64	x2, 0x00ff00ff00ff00ff
-+	MOV64	x3, 0xff00ff00ff00ff00
-+	msr		APDBKeyLo_EL1, x2
-+	msr		APDBKeyHi_EL1, x3
-+	MOV64	x2, 0x5a5a5a5a5a5a5a5a
-+	movz	x3, #0xa5a5, lsl #48
-+	movk	x3, #0xa5a5, lsl #32
-+	movk	x3, #0xa5a5, lsl #16
-+	msr		APGAKeyLo_EL1, x2
-+	msr		APGAKeyHi_EL1, x3
-+	isb		sy
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
++	nop
 +#endif /* HAS_NATIVE_PAC */
  #if HAS_PARAVIRTUALIZED_PAC
  #if HIBERNATION
