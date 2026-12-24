@@ -98,27 +98,42 @@ object_dir = OUT / f'objects{variant}'
 object_dir.mkdir(exist_ok=True)
 
 
+command_identity = hashlib.sha256(json.dumps(command).encode()).hexdigest()
+
+
 def compile_one(source):
     relative = str(source.relative_to(SOURCE))
     name = hashlib.sha256(relative.encode()).hexdigest()[:12] + '-' + source.stem
     destination = object_dir / (name + '.o')
+    stamp = object_dir / (name + '.stamp')
+    identity = hashlib.sha256(
+        source.read_bytes() + b'\0' + command_identity.encode() + b'\0' + relative.encode()
+    ).hexdigest()
+    if destination.is_file() and stamp.is_file() and stamp.read_text().strip() == identity:
+        return {'source': relative, 'object': destination.name, 'exit_code': 0,
+                'diagnostic': None, 'cached': True}
     result = subprocess.run([*command, '-c', source, '-o', destination], stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True)
     (object_dir / (name + '.log')).write_text(result.stdout)
+    if result.returncode == 0:
+        stamp.write_text(identity + '\n')
+    else:
+        stamp.unlink(missing_ok=True)
     return {'source': relative, 'object': destination.name, 'exit_code': result.returncode,
-            'diagnostic': result.stdout[-2500:] if result.returncode else None}
+            'diagnostic': result.stdout[-2500:] if result.returncode else None, 'cached': False}
 
 
 with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
     results = list(executor.map(compile_one, sources))
 failed = [result for result in results if result['exit_code']]
+cached = sum(1 for result in results if result.get('cached'))
 report = {'source_url': 'https://github.com/ONLYA/corecrypto-2023', 'source_revision': REVISION,
           'provenance': 'Third-party source snapshot; not authenticated against an Apple archive',
           'module_version': '14.0', 'target': TRIPLE, 'assembly_enabled': False,
-          'compiled_sources': len(results), 'failures': len(failed), 'objects': results,
+          'compiled_sources': len(results), 'cached_sources': cached, 'failures': len(failed), 'objects': results,
           'kernel_provider_registered': False, 'crypto_selftests_passed': False}
 (OUT / f'build-report{variant}.json').write_text(json.dumps(report, indent=2) + '\n')
-print(f'{len(results)} kernel C sources; {len(failed)} failures', flush=True)
+print(f'{len(results)} kernel C sources; {cached} cached; {len(failed)} failures', flush=True)
 for result in failed[:8]:
     print(result['source'], result['diagnostic'], flush=True)
 if failed:
@@ -126,8 +141,19 @@ if failed:
 for result in results:
     check_object((object_dir / result['object']).read_bytes(), result['object'])
 archive = OUT / f'libcorecrypto_kernel_noasm{variant}.a'
-archive.unlink(missing_ok=True)
-subprocess.run(['xcrun', 'ar', 'rcs', archive, *[object_dir / result['object'] for result in results]], check=True)
+object_names = [result['object'] for result in results]
+manifest = hashlib.sha256(('\n'.join(object_names)).encode()).hexdigest()
+manifest_path = OUT / f'archive-objects{variant}.sha256'
+archive_reuse = (
+    archive.is_file() and manifest_path.is_file() and manifest_path.read_text().strip() == manifest
+    and cached == len(results)
+)
+if not archive_reuse:
+    archive.unlink(missing_ok=True)
+    subprocess.run(['xcrun', 'ar', 'rcs', archive, *[object_dir / name for name in object_names]], check=True)
+    manifest_path.write_text(manifest + '\n')
+else:
+    print(f'Reusing unchanged archive {archive.name}', flush=True)
 defined = names(archive, '-U')
 undefined = names(archive, '-u') - defined
 kernel_exports = kernel_names(ROOT)

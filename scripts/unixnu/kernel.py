@@ -5,6 +5,7 @@ import json
 import platform
 import shlex
 import shutil
+import sys
 import struct
 import tempfile
 from pathlib import Path
@@ -469,6 +470,18 @@ def prelink(ctx, adreno_abi=None):
     if not any(arg == '--page-size' or str(arg).startswith('--page-size=') for arg in extra_args):
         extra_args += ['--page-size', str(active_page_size(ctx))]
     command += extra_args
+
+    # peridot: keep restored fileset pairings when native/kc still match the pin.
+    _pin_ensure = Path('/home/sypw/.cache/peridot27/helpers/pairing-pin/ensure-pairing-pin.py')
+    if not _pin_ensure.is_file():
+        _pin_ensure = Path('/mnt/f/other_project/UniXNU-peridot/scripts/ensure-pairing-pin.py')
+    if _pin_ensure.is_file():
+        run([sys.executable, str(_pin_ensure),
+             '--native', str(kernel), '--kernelcache', str(cache),
+             '--work-map', str(output.with_suffix('.map.json')),
+             '--allow-mismatch'],
+            cwd=ctx.tree, log_file=ctx.logs / 'pairing-pin.log')
+
     # A failed rebuild must not remove the last candidate or its record.
     with tempfile.TemporaryDirectory(dir=output.parent, prefix='.prelink-') as directory:
         candidate = Path(directory) / output.name

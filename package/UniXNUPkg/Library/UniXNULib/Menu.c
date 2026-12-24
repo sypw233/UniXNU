@@ -4,7 +4,9 @@
   Degradation rules (see README):
   - No input device: the timeout always runs (fallback_timeout replaces a
     negative timeout) and the highlight rotates through the entries.
-  - Any key press stops both the countdown and the rotation.
+  - A recognized navigation/boot key stops both the countdown and the rotation.
+    Unrecognized or empty phantom keystrokes are ignored so a positive timeout
+    can still boot the default entry (needed on peridot).
   - The countdown always boots the default entry; rotation is display only.
 
   Copyright (c) 2026, UniXNU contributors. All rights reserved.
@@ -170,6 +172,17 @@ UniXNUMenuRun (
   UserActive      = FALSE;
   RotateAccum     = 0;
   LastShownSecond = -2;
+
+  //
+  // Drop any keystrokes already queued before the menu opened. On peridot
+  // those are often phantom reports from the input path and would otherwise
+  // freeze a positive timeout before the first real tick.
+  //
+  if (gST->ConIn != NULL) {
+    while (!EFI_ERROR (gST->ConIn->ReadKeyStroke (gST->ConIn, &Key))) {
+    }
+  }
+
   for ( ; ;) {
     INTN  Second = (RemainingMs < 0) ? -1 : (RemainingMs + 999) / 1000;
 
@@ -206,10 +219,40 @@ UniXNUMenuRun (
         continue;
       }
 
+      //
+      // peridot's input path can report empty or unrecognized phantom key
+      // strokes. Only a real navigation/boot key may cancel the countdown;
+      // otherwise the default entry still boots when RemainingMs hits 0.
+      //
+      {
+        BOOLEAN  Recognized;
+
+        Recognized = ((Key.ScanCode == SCAN_UP) || (Key.UnicodeChar == L'k') ||
+                      (Key.ScanCode == SCAN_DOWN) || (Key.UnicodeChar == L'j') ||
+                      (Key.ScanCode == SCAN_HOME) || (Key.ScanCode == SCAN_END) ||
+                      (Key.ScanCode == SCAN_ESC) ||
+                      ((Key.UnicodeChar >= L'1') && (Key.UnicodeChar <= L'9') &&
+                       ((UINTN)(Key.UnicodeChar - L'1') < Count)) ||
+                      (Key.UnicodeChar == CHAR_CARRIAGE_RETURN) ||
+                      (Key.UnicodeChar == CHAR_LINEFEED) ||
+                      (Key.UnicodeChar == L' ') ||
+                      (Key.ScanCode == SCAN_RIGHT) ||
+                      (Key.ScanCode == SCAN_SUSPEND));
+        if (!Recognized) {
+          UniXNULog (
+            "menu: ignoring unrecognized key scan=0x%x unicode=0x%x during %a",
+            (UINT32)Key.ScanCode,
+            (UINT32)Key.UnicodeChar,
+            UserActive ? "selection" : "countdown"
+            );
+          continue;
+        }
+      }
+
       if (!UserActive) {
         //
-        // The first key takes over: no more countdown or rotation, and the
-        // highlight returns to the default before the key applies.
+        // The first recognized key takes over: no more countdown or rotation,
+        // and the highlight returns to the default before the key applies.
         //
         UserActive  = TRUE;
         RemainingMs = -1;
@@ -233,6 +276,8 @@ UniXNUMenuRun (
       {
         UniXNULog ("menu: enter, booting %u", (UINT32)Selected);
         break;
+      } else if (Key.ScanCode == SCAN_ESC) {
+        UniXNULog ("menu: esc, timer stopped");
       }
     }
 

@@ -21,20 +21,20 @@ diff --git a/bsd/kern/kern_sig.c b/bsd/kern/kern_sig.c
  			proc_unlock(p);
 +#if defined(__arm64__) && defined(XNU_PERIDOT_INIT_SIGNAL_LOG) && XNU_PERIDOT_INIT_SIGNAL_LOG
 +			if (p == initproc) {
++				extern void peridot_init_signal_log(int, const char *, unsigned, unsigned long long, unsigned, unsigned long long, unsigned long long, unsigned long long, const char *) __attribute__((weak_import));
 +				const arm_saved_state_t *state = get_user_regs(current_thread());
 +				const char *reason_description = ut_exit_reason != OS_REASON_NULL ?
 +				    exit_reason_get_string_desc(ut_exit_reason) : NULL;
 +
-+				if (state != NULL && is_saved_state64(state)) {
-+					printf("[peridot-init-signal] signal=%d proc=%s ns=%u code=0x%llx flags=0x%x pc=0x%llx lr=0x%llx sp=0x%llx desc=%s\n",
-+					    signum, p->p_name[0] != '\0' ? p->p_name : "initproc",
++				if (state != NULL && is_saved_state64(state) && &peridot_init_signal_log) {
++					peridot_init_signal_log(signum, p->p_name,
 +					    ut_exit_reason != OS_REASON_NULL ? ut_exit_reason->osr_namespace : 0,
 +					    ut_exit_reason != OS_REASON_NULL ? (unsigned long long)ut_exit_reason->osr_code : 0,
 +					    ut_exit_reason != OS_REASON_NULL ? ut_exit_reason->osr_flags : 0,
 +					    (unsigned long long)get_saved_state_pc(state),
 +					    (unsigned long long)get_saved_state_lr(state),
 +					    (unsigned long long)get_saved_state_sp(state),
-+					    reason_description != NULL ? reason_description : "none");
++					    reason_description);
 +				}
 +			}
 +#endif

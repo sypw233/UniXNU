@@ -54,7 +54,17 @@ def patch_dtb(dtb, nodes, scratch):
     work = scratch / 'device.dtb'
     work.write_bytes(dtb)
     for node in nodes:
-        run([fdtput, '-c', work, node['path']], capture=True)
+        # The firmware DTB (board [bootimg].dtb) already carries some of these
+        # nodes, e.g. /reserved-memory/splash_region; creating them again fails
+        # with FDT_ERR_EXISTS. Only create a node that is missing, then set and
+        # verify the requested properties below.
+        parent, _, leaf = node['path'].rpartition('/')
+        try:
+            present = leaf in run([fdtget, '-l', work, parent or '/'], capture=True).split()
+        except Error:
+            present = False
+        if not present:
+            run([fdtput, '-c', work, node['path']], capture=True)
         for prop in node.get('props', []):
             values = prop['value'] if isinstance(prop['value'], list) else [prop['value']]
             run([fdtput, '-t', prop.get('type', 's'), work, node['path'], prop['name'], *[str(v) for v in values]], capture=True)
