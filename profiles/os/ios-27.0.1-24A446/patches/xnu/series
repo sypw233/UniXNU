@@ -9,7 +9,9 @@ arch:../../../patches/xnu-12377/darwin26-kernel-stack-shift.patch
 arch:../../../patches/xnu-12377/peridot-trace-missing-sysctl.patch
 arch:../../../patches/xnu-12377/darwin26-syscalls.patch
 arch:../../../patches/xnu-12377/darwin26-kpi.patch
+arch:../../../patches/xnu-12377/darwin26-launch-constraint-kpi.patch
 arch:../../../patches/xnu-12377/darwin26-shared-region.patch
+../../../ipados-27.0.1-24A446/patches/xnu-12377/vm-apple-protect-decrypt-err.patch
 arch:../../../patches/xnu-12377/peridot-pmap-user-mappings.patch
 arch:../../../patches/xnu-12377/peridot-outside-dram-wc.patch
 arch:../../../patches/xnu-12377/peridot-kext-registration-lock-order.patch

@@ -2,7 +2,7 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 index 9969eb6f..166272c7 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -8123,6 +8123,323 @@ uint64_t native_owner_data_seed_base, native_owner_data_seed_size;
+@@ -8123,6 +8123,329 @@ uint64_t native_owner_data_seed_base, native_owner_data_seed_size;
  uint8_t native_owner_data_seed_sha256[32];
  char native_owner_data_device_path[64];
  
@@ -52,12 +52,18 @@ index 9969eb6f..166272c7 100644
 +	*stage = 3;
 +	/* The union must still show a sealed lower entry next to the owner's. */
 +	error = vnode_lookup(visible, 0, &probe, vfs_context_current());
++	if (error && strcmp(visible, "/System/Library/Extensions/AGXMetalA10.bundle") == 0) {
++		error = vnode_lookup("/System/Library/Extensions/AGXMetalG14.bundle", 0, &probe, vfs_context_current());
++	}
 +	if (!error) {
 +		vnode_put(probe);
 +		probe = NULLVP;
 +		*stage = 4;
 +		/* ... and the owner's own entry must be visible through it (stage 5). */
 +		error = vnode_lookup(own, 0, &probe, vfs_context_current());
++		if (error && strcmp(own, "/System/Library/Extensions/NativeAdrenoMetal.bundle/Info.plist") == 0) {
++			error = vnode_lookup("/System/Library/Extensions/NativeAdrenoMetalV2.bundle/Info.plist", 0, &probe, vfs_context_current());
++		}
 +		if (!error) {
 +			vnode_put(probe);
 +			probe = NULLVP;
