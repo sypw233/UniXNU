@@ -1,16 +1,33 @@
-Keep IOInterruptEventSource and AppleUSBRequestCompleter active on arm64e IOWorkLoop.
+Keep non-passive IOEventSource subclasses active on arm64e IOWorkLoop.
+
+On arm64e with ptrauth_member_function_pointer_type_discrimination,
+&IOEventSource::checkForWork is a signed thunk pointer (bit 0 clear) rather
+than an encoded vtable offset, so OSMemberFunctionCast/_ptmf2ptf returns the
+same thunk for both inEventSource and controlG. Any IOEventSource subclass
+that does not explicitly set kActive (including IOPMRequestQueue, IOPMWorkQueue,
+IOPMCompletionQueue, and kext event sources) was misclassified as passive and
+never had checkForWork() invoked.
 
 --- a/iokit/Kernel/IOWorkLoop.cpp
 +++ b/iokit/Kernel/IOWorkLoop.cpp
-@@ -706,6 +706,11 @@
+@@ -706,6 +706,12 @@
  		result = false;
  	} else if (IOEventSource::kActive & inEventSource->flags) {
  		result = true;
 +#if __has_feature(ptrauth_member_function_pointer_type_discrimination)
-+	} else if (OSDynamicCast(IOInterruptEventSource, inEventSource) ||
-+	    inEventSource->metaCast("AppleUSBRequestCompleter")) {
++	} else if (inEventSource->getMetaClass() == OSTypeID(IOCommandGate)) {
++		result = false;
++	} else {
 +		result = true;
-+#endif
++#else
  	} else if (controlG) {
  		void *  ptr1;
  		void *  ptr2;
+@@ -716,6 +722,7 @@
+ 		if (ptr1 == ptr2) {
+ 			result = false;
+ 		}
++#endif
+ 	}
+ 
+ 	return result;

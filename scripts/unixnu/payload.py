@@ -223,6 +223,8 @@ def build(ctx, kernel=None):
             probe += ['--caller-data', *spec['caller_data']]
             if spec.get('progress_grid'):
                 probe.append('--progress-grid')
+            if spec.get('no_display_grid'):
+                probe.append('--no-display-grid')
             if spec.get('critical_exit_log'):
                 probe.append('--critical-exit-log')
             if spec.get('lock_grid'):
