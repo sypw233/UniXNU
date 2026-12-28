@@ -82,8 +82,17 @@
  MARK_AS_PMAP_TEXT static pt_entry_t
  wimg_to_pte(unsigned int wimg, pmap_paddr_t pa)
  {
-@@ -6104,3 +6105,3 @@ wimg_to_pte(unsigned int wimg, pmap_paddr_t pa)
+@@ -5988,6 +5988,6 @@ wimg_to_pte(unsigned int wimg, pmap_paddr_t pa)
+ 		pte |= ARM_PTE_NX | ARM_PTE_PNX;
+ 		break;
+ 	case VM_WIMG_RT:
+-		if (is_dram_addr(pa)) {
++		if (is_dram_addr(pa) || pa_valid(pa)) {
+ 			pte = ARM_PTE_ATTRINDX(CACHE_ATTRINDX_RT);
+ 		} else {
+@@ -6030,3 +6030,3 @@ wimg_to_pte(unsigned int wimg, pmap_paddr_t pa)
  	case VM_WIMG_WCOMB:
 -		if (is_dram_addr(pa)) {
-+		if (is_dram_addr(pa) || uke_outside_dram_contains(pa, PAGE_SIZE)) {
++		if (is_dram_addr(pa) || pa_valid(pa) || uke_outside_dram_contains(pa, PAGE_SIZE)) {
+ 			pte = ARM_PTE_ATTRINDX(CACHE_ATTRINDX_WRITECOMB);
  			pte = ARM_PTE_ATTRINDX(CACHE_ATTRINDX_WRITECOMB);
