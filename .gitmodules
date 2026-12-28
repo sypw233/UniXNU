@@ -1,6 +1,6 @@
 [submodule "drivers/ArmCpu"]
 	path = drivers/ArmCpu
-	url = https://github.com/UniXNU/ArmCpu.git
+	url = https://github.com/sypw233/ArmCpu.git
 [submodule "drivers/ArmDTPlatform"]
 	path = drivers/ArmDTPlatform
 	url = https://github.com/UniXNU/ArmDTPlatform.git
@@ -27,10 +27,10 @@
 	url = https://github.com/UniXNU/AdrenoMetal.git
 [submodule "drivers/GopFramebuffer"]
 	path = drivers/GopFramebuffer
-	url = https://github.com/UniXNU/GopFramebuffer.git
+	url = https://github.com/sypw233/GopFramebuffer.git
 [submodule "drivers/RamBlock"]
 	path = drivers/RamBlock
-	url = https://github.com/UniXNU/RamBlock.git
+	url = https://github.com/sypw233/RamBlock.git
 [submodule "drivers/VirtioMmioBlock"]
 	path = drivers/VirtioMmioBlock
 	url = https://github.com/UniXNU/VirtioMmioBlock.git
