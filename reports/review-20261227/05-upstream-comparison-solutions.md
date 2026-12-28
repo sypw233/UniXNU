@@ -240,3 +240,12 @@
 - **launchd 组查询风暴取证**：`20261228-095808-5a175f5a21` 捕获 415s / 208 slots，`HOTX` 采样到 `x20=/etc/group`（22 次）、`x20=mobile`（14 次）、`x20=appstored`（2 次），累计 IO `open=205068 grp=203185`；热点线程 `pc=0x244eae734` 位于 dyld 共享缓存 libc 内，`x23` 并不保存服务名。已加 SP 向上扫描 launchd 影像内返回地址的探针（peridot `97c8b1d`），但因下述 autoreset 缺陷该轮未取回日志。
 - **新发现并修复的 autoreset 缺陷**：探针轮将 `--sheng-diag-export 200 --sheng-autoreset 260` 收紧后，full-vfs 诊断导出改变 GPT 计数，`BootLog.c` 的 `h.gpt_last != h.gpt_open` 分支在到达 260s 前直接 `return`，导致设备停在 Settings 无法自动复位。已改为日志停止后继续等待并执行 `sheng-autoreset`，peridot 提交 `55397de`；真机复验前无人值守轮继续使用 415/350。
 - **当前阻塞**：测试后设备停在 Settings 页面，USB 无 adb/fastboot 接口，按系统安全限制不得远程执行重启/复位，需要人工长按电源键重启后再继续真机验证。
+
+---
+
+## 7. 2026-12-28 阶段落地记录
+
+- **P0-3 已落地**（主仓 `10915db`）：`scripts/unixnu/payload.py` 新增单一常量 `MAX_COMMAND_LINE = 1000`，超长报错打印越界参数与字节区间；`scripts/unixnu/pipeline.py` 复用该常量并将判断改为 `length > MAX_COMMAND_LINE`（999/1000 放行、1001 拒绝）；新增 `scripts/unixnu/test_payload.py`，与 `test_kernel.py` 共 11 项用例全部通过。
+- **P0-4 已落地**（主仓 `10915db`）：`kernel.prelink()` 之前调用 `check_trustcache_layout_flavor()`，用 `root:[A-Za-z0-9_.-]+/(DEVELOPMENT|RELEASE|DEBUG)_ARM64_...` 匹配原生 XNU 的版本串；仅含 `RELEASE` 时立即报错，阻止在 DarwinBoot 固定后置 TrustCache 的布局下进入 prelink。实测最终 `kernel.macho` 同时含原 kernelcache 的 `RELEASE_ARM64_T8110`（2 次）与本机 `ios-obj/DEVELOPMENT_ARM64_BCM2837`（1020 次），因此门禁针对 prelink 前的原生内核文件，不扫描最终产物；纯 RELEASE、DEVELOPMENT 与混合样例均有单测。
+- **P0-8 修正（报告假设不适用于当前 peridot 分支）**：当前构建实际使用 peridot 自己的窗口外 GPU 内存池：DarwinBoot 提供 `/chosen/darwinboot-memory-outside` 空闲区表，`package/GpuMemoryPool.cpp` 将其注册到 `Adreno740/NativeAdrenoPool.cpp`，`gpu-pool=0` 可关闭；`prepare-peridot-gmu.py` 的 `SHENG_GMU_POOL_*` 与 `board.toml [gpu] gmu_pool_*` 是 uke 旧路径，peridot 驱动未引用这些宏。已修正 `board.toml` 与 `prepare-peridot-gmu.py` 中“尚未预留 GPU 池”的过期注释，无需再补 `gmu-memory`/UEFI「GMU Pool」三项。
+- **工作区与提交整理**：本次把此前留在工作区的有效改动全部原子提交：主仓 `10915db`（P0-3/P0-4）、`956a008`（窗口内存排除区补丁、`Sm8635Platform` kit、32 GiB 稀疏卷、ArmCpu/GopFramebuffer/RamBlock 指针）及审计报告提交；ArmCpu 子模块 `026a955`（SMP 次级核 CPU data 清理 + SPI GIC 诊断）、GopFramebuffer `133c815`（60Hz 刷新与 `nativeSurfaceStride`）、RamBlock `d35966b`（≤2 GiB 保留旧 seed、大容量稀疏卷）；peridot 仓 `6717bdf`/`78a3c84`/`8ce4701`/`15d76a0`/`8f10d52`（探针、GMU delta 修复、GPU SPI 332 IRQ 默认开启与 GIC 读回、壁纸 overlay/内外补丁、SM8635 common 重构）。
