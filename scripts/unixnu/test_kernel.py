@@ -170,6 +170,25 @@ class NativeKernelTests(unittest.TestCase):
                 self.assertEqual(output.read_bytes(), b'previous')
                 self.assertEqual(output.with_suffix('.json').read_text(), '{}')
 
+    def test_trustcache_layout_rejects_release_kernel(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            release = root / 'release'
+            release.write_bytes(b'Darwin Kernel Version 25.5.0; root:snapshot-obj/RELEASE_ARM64_BCM2837\x00')
+            with self.assertRaisesRegex(Error, 'RELEASE kernel'):
+                kernel.check_trustcache_layout_flavor(release)
+            development = root / 'development'
+            development.write_bytes(b'Darwin Kernel Version 25.5.0; root:ios-obj/DEVELOPMENT_ARM64_BCM2837\x00')
+            kernel.check_trustcache_layout_flavor(development)
+            # A prelinked image also carries the original kernelcache's RELEASE string.
+            mixed = root / 'mixed'
+            mixed.write_bytes(b'root:xnu-13432.2.10~2/RELEASE_ARM64_T8110\x00'
+                              b'root:ios-obj/DEVELOPMENT_ARM64_BCM2837\x00')
+            kernel.check_trustcache_layout_flavor(mixed)
+            plain = root / 'plain'
+            plain.write_bytes(b'no version string in a synthetic kernel')
+            kernel.check_trustcache_layout_flavor(plain)
+
 
 if __name__ == '__main__':
     unittest.main()

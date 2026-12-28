@@ -3,6 +3,7 @@ import os
 import hashlib
 import json
 import platform
+import re
 import shlex
 import shutil
 import sys
@@ -429,6 +430,24 @@ def check_prelink_regressions(record, policy):
         raise Error('prelink lacks required absolute adapter branch relocations')
 
 
+_KERNEL_FLAVOR = re.compile(rb'root:[A-Za-z0-9_.\-]+/(DEVELOPMENT|RELEASE|DEBUG)_ARM64_[A-Za-z0-9_]+')
+
+
+def kernel_build_flavors(path):
+    """Return the XNU build flavors recorded in a kernel Mach-O's version strings."""
+    data = Path(path).read_bytes()
+    return {match.group(1).decode('ascii') for match in _KERNEL_FLAVOR.finditer(data)}
+
+
+def check_trustcache_layout_flavor(kernel):
+    """DarwinBoot PlaceImage() always places TrustCache after the kernel; a RELEASE XNU panics there."""
+    flavors = kernel_build_flavors(kernel)
+    if 'RELEASE' in flavors and not flavors & {'DEVELOPMENT', 'DEBUG'}:
+        raise Error(f'{kernel} is a RELEASE kernel ({", ".join(sorted(flavors))}); DarwinBoot places '
+                    'TrustCache after the kernel, so arm_vm_prot_init() panics in RELEASE builds; '
+                    'prelink a DEVELOPMENT or DEBUG kernel instead')
+
+
 def prelink(ctx, adreno_abi=None):
     """Produce out/<device>/kernel/kernel.macho from the XNU build and the original kernelcache."""
     spec = ctx.board.get('kernel', {}).get('prelink')
@@ -437,6 +456,7 @@ def prelink(ctx, adreno_abi=None):
     kernel = ctx.tree / spec['kernel']
     if not kernel.is_file():
         raise Error(f'{kernel} not found; run "unixnu build kernel" first')
+    check_trustcache_layout_flavor(kernel)
     output = ctx.work / 'kernel/kernel.macho'
     previous_record = output.with_suffix('.json')
     # Re-prelinking preserves the recorded ABI only for the same native binary.

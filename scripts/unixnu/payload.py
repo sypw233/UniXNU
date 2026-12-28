@@ -21,6 +21,11 @@ from .util import Error, expand, log, run, sha256_file, tool
 
 EPOCH = 315532800   # 1980-01-01, the first FAT timestamp; keeps the volume reproducible
 
+# Single host-side budget for the kernel command line. DarwinBoot copies it into a 1024-byte
+# buffer and rejects a 1024th character (BootArgs.h CommandLine[1024], DarwinBoot.c accepts at
+# most 1023 bytes); the host keeps 24 bytes of headroom and rejects anything longer than this.
+MAX_COMMAND_LINE = 1000
+
 
 def paths(ctx):
     out = ctx.work / 'payload'
@@ -48,9 +53,17 @@ def check_args(arguments):
         if not re.fullmatch(r'[A-Za-z0-9_.\-]+(=[A-Za-z0-9_.,/\-:=]+)?', value):
             raise Error(f'unsupported kernel argument: {value}')
     line = ' '.join(arguments)
-    # DarwinBoot copies the command line into a 1024-byte buffer and refuses a longer one.
-    if len(line) > 1000:
-        raise Error(f'the kernel command line is {len(line)} bytes; the limit is 1000')
+    if len(line) > MAX_COMMAND_LINE:
+        offset = 0
+        offending = []
+        for argument in arguments:
+            end = offset + len(argument)
+            if end > MAX_COMMAND_LINE:
+                offending.append(f'{argument} (bytes {offset + 1}..{end})')
+            offset = end + 1
+        detail = '; '.join(offending) if offending else 'no single argument crosses the limit'
+        raise Error(f'the kernel command line is {len(line)} bytes; the limit is {MAX_COMMAND_LINE} '
+                    f'(over by {len(line) - MAX_COMMAND_LINE}); offending arguments: {detail}')
     return line
 
 
