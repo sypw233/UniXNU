@@ -1,6 +1,8 @@
 # Redmi Turbo 3 的 iOS 27 适配记录
 
-本页记录 `peridot`（SM8635，Redmi Turbo 3 / POCO F6）上 iOS 27.0.1（24A446）的本地构建结果。目标内核使用 `arm64e`，系统 ABI 和显示 ABI 参考 D17AP。UEFI 和设备树仍使用 peridot 固件输入。
+本页记录 `peridot`（SM8635，Redmi Turbo 3 / POCO F6）上 iOS 27.0.1（24A446）的早期本地构建结果。目标内核使用 `arm64e`，系统 ABI 和显示 ABI 参考 D17AP。UEFI 和设备树仍使用 peridot 固件输入。
+
+> **状态说明（2026-12-30）**：本页是早期基于 D17AP ABI 的 peridot 适配记录，保留作历史数据。当前主线 `peridot/ios27-mainline` 已迁移到 `ios-27.0.1-24A446-v57ap`（V57AP `iPhone18,3` donor profile、原生 16 KiB 页表）；当前实现与真机基线见设备仓库 `sypw233/UniXNU-peridot` 的 `donor/v57ap` 分支及其 `porting.toml`。
 
 ## 当前结果
 
