@@ -158,7 +158,9 @@ def cmd_fetch(ctx):
         log(f'wrote {ctx.lock_path}')
 
 
-def cmd_build(ctx):
+def cmd_build(ctx, *, release=False):
+    if not release:
+        pipeline.revoke(ctx)
     ctx.refuse_example()
     steps = ctx.args.steps
     if 'all' in steps:
@@ -170,7 +172,8 @@ def cmd_build(ctx):
             return
     if 'kernel' in steps:
         ctx.need_config()
-    if 'payload' in steps:
+    if not release and ('payload' in steps or
+                        (('kernel' in steps or 'prelink' in steps) and payload.paths(ctx)[1].exists())):
         payload.begin_build(ctx)
     if 'firmware' in steps:
         need_uefi(ctx)   # fail before fetching anything
@@ -178,6 +181,8 @@ def cmd_build(ctx):
     modules = prepare(ctx, steps + (['kernel'] if 'prelink' in steps else []))
     if 'kernel' in steps:
         kernel.preflight(ctx)
+    result = pipeline.Release(ctx, modules) if release else None
+    image = None
     source_gpu_abi = None
     builds_kernel = 'kernel' in steps or 'prelink' in steps
     if 'payload' in steps:
@@ -194,20 +199,42 @@ def cmd_build(ctx):
     if builds_kernel:
         with toolchain.environment(ctx):
             adreno_abi = kernel.build(ctx, modules) if 'kernel' in steps else None
-            kernel.prelink(ctx, adreno_abi)
+            if release:
+                result.abi = source_gpu_abi or adreno_abi
+                result.check_inputs()
+                with result.producing_kernel():
+                    image = result.prelinked(kernel.prelink(ctx, adreno_abi))
+                    if source_gpu_abi or (adreno_abi and image.with_suffix('.json').is_file()):
+                        kernel.require_adreno_abi(image, result.abi)
+                    if source_gpu_abi and adreno_abi and source_gpu_abi != adreno_abi:
+                        raise Error('kernel build and source GPU ABI disagree')
+            else:
+                image = kernel.prelink(ctx, adreno_abi)
+                if not image:
+                    raise Error('prelink did not return a kernel')
     if 'package' in steps:
         package.build(ctx, modules, ctx.args.target)
     if 'payload' in steps:
-        if source_gpu_abi and builds_kernel:
-            kernel.require_adreno_abi(expand(ctx.args.kernel or ctx.work / 'kernel/kernel.macho'), source_gpu_abi)
+        if not release and getattr(ctx.args, 'kernel', None):
+            image = expand(ctx.args.kernel)
+        if not release and source_gpu_abi and builds_kernel:
+            kernel.require_adreno_abi(image, source_gpu_abi)
+        if release:
+            pipeline.check_bytes(result.files, {'outputs': result.outputs, 'reports': result.reports})
         ctx.uefi = ctx.option('uefi', 'UNIXNU_UEFI')
-        payload.build(ctx)
-        payload.finish_build(ctx)
+        disk = payload.build(ctx, kernel=image) if image else payload.build(ctx)
+        if release:
+            result.payload(disk)
+        else:
+            payload.finish_build(ctx)
     if 'firmware' in steps:
         firmware.build(ctx, modules, need_uefi(ctx), package.edk2_dir(ctx, modules), ctx.args.target)
+    return result
 
 
-def cmd_bootimg(ctx):
+def cmd_bootimg(ctx, *, release=None):
+    if release is None and hasattr(ctx, 'work'):
+        pipeline.revoke(ctx)
     ctx.refuse_example()
     uefi = need_uefi(ctx)
     fd = expand(ctx.args.fd) if ctx.args.fd else firmware.fd_path(ctx, uefi, ctx.args.target)
@@ -216,16 +243,20 @@ def cmd_bootimg(ctx):
         configured_dtb = ctx.board.get('bootimg', {}).get('dtb')
         dtb = ctx.tree / configured_dtb if configured_dtb else None
     ramdisk = None
-    if ctx.args.ramdisk and ctx.args.ramdisk != 'none':
+    if release is not None:
+        ramdisk = release.files['payload.img']
+        if pipeline.describe(ramdisk) != release.outputs['payload.img']:
+            raise Error('payload changed before bootimg')
+    elif ctx.args.ramdisk and ctx.args.ramdisk != 'none':
         ramdisk = expand(ctx.args.ramdisk)
     elif not ctx.args.ramdisk and payload.paths(ctx)[1].is_file():
         ramdisk = payload.paths(ctx)[1]
         log(f'ramdisk: {ramdisk} (use --ramdisk none for an empty one)')
-    if ctx.args.ramdisk != 'none' and (not ctx.args.ramdisk or ramdisk.resolve() == payload.paths(ctx)[1].resolve()):
+    if release is None and ctx.args.ramdisk != 'none' and (not ctx.args.ramdisk or ramdisk.resolve() == payload.paths(ctx)[1].resolve()):
         payload.require_complete(ctx)
     if ramdisk is None:
         log('ramdisk: empty; build payload or pass --ramdisk FILE to include configured boot entries')
-    bootimg.build(ctx, uefi, fd, dtb, ramdisk, expand(ctx.args.output) if ctx.args.output else None)
+    return bootimg.build(ctx, uefi, fd, dtb, ramdisk, expand(ctx.args.output) if ctx.args.output else None)
 
 
 def cmd_vendor_boot(ctx):
@@ -317,8 +348,30 @@ def cmd_status(ctx):
 
 def cmd_release(ctx):
     """deps, patches, build, pack, verify: the fixed steps of the device packaging script (docs/porting/packaging.md)."""
+    if ctx.args.check:
+        return run_release(ctx)
+    pipeline.revoke(ctx)
+    payload.begin_build(ctx)
+    previous = ctx.work / 'package.previous.json'
+    diagnostic = previous.read_bytes() if previous.is_file() else None
+    try:
+        return run_release(ctx)
+    except BaseException:
+        # A producer may have written its sidecar at a reserved manifest path. Never
+        # promote that file to the diagnostic record of the last successful release.
+        (ctx.work / 'package.manifest.json').unlink(missing_ok=True)
+        payload.begin_build(ctx)
+        if diagnostic is not None and (not previous.is_file() or previous.read_bytes() != diagnostic):
+            previous.unlink(missing_ok=True)
+            previous.write_bytes(diagnostic)
+        raise
+
+
+def run_release(ctx):
     ctx.refuse_example()
     args = ctx.args
+    if args.skip_prelink and not args.check:
+        raise Error('native-only builds cannot be released')
     log('step deps')
     if args.no_deps:
         log('deps skipped (--no-deps)')
@@ -331,34 +384,49 @@ def cmd_release(ctx):
     log('step preflight')
     args.name = ctx.config_name
     cmd_defconfig(ctx)
-    modules = feeds.resolve(ctx)
-    if ctx.soc:
-        modules[('soc', ctx.soc.name)] = ctx.soc
-    log('step patches')
-    order = patches.plan(ctx, modules) if ctx.schema_version == 2 else []
-    for number, path in enumerate(order, 1):
-        log(f'patch {number:02} {path}')
     if args.check:
+        modules = feeds.resolve(ctx)
+        if ctx.soc:
+            modules[('soc', ctx.soc.name)] = ctx.soc
+        order = patches.plan(ctx, modules) if ctx.schema_version == 2 else []
+        for number, path in enumerate(order, 1):
+            log(f'patch {number:02} {path}')
         log(f'check done: {len(order)} patches, configuration {ctx.config_name}, OS {ctx.work.parent.name}')
         return
     log('step build')
     args.steps = list(STEPS)
-    cmd_build(ctx)
+    result = cmd_build(ctx, release=True)
     log('step pack')
     args.fd = args.ramdisk = args.output = None
     args.dtb = None
-    cmd_bootimg(ctx)
+    result.boot(cmd_bootimg(ctx, release=result))
     log('step verify')
-    files = pipeline.outputs(ctx)
-    manifest = pipeline.write_manifest(ctx, modules, order, files)
-    pipeline.verify(ctx, files, manifest)
+    manifest = result.publish()
     log(f'manifest {manifest}')
 
 
 def cmd_clean(ctx):
+    pipeline.revoke(ctx)
+    if payload.paths(ctx)[1].exists():
+        payload.begin_build(ctx)
     for name in ('tree', 'logs', 'kernel', 'package', 'boot', 'edk2-conf'):
         shutil.rmtree(ctx.work / name, ignore_errors=True)
     log(f'cleaned {ctx.work}')
+
+
+class CommandContext(Context):
+    def __init__(self, args):
+        try:
+            super().__init__(args)
+        except BaseException:
+            # Context assigns config_path only after resolving the exact board/profile/config.
+            # Never revoke at a partially resolved parent or on read-only checks.
+            if (hasattr(self, 'config_path') and args.command in ('release', 'clean', 'build', 'bootimg')
+                    and not getattr(args, 'check', False)):
+                pipeline.revoke(self)
+                if payload.paths(self)[1].is_file():
+                    payload.begin_build(self)
+            raise
 
 
 def main(argv=None):
@@ -374,7 +442,7 @@ def main(argv=None):
     if args.command in STEPS + OPTIONAL_STEPS + ('prelink',):
         args.command = 'build'
     try:
-        ctx = Context(args)
+        ctx = CommandContext(args)
         {'defconfig': cmd_defconfig, 'fetch': cmd_fetch, 'tree': lambda c: prepare(c), 'build': cmd_build,
          'bootimg': cmd_bootimg, 'vendor_boot': cmd_vendor_boot, 'ipsw': cmd_ipsw, 'status': cmd_status,
          'clean': cmd_clean, 'release': cmd_release}[args.command](ctx)

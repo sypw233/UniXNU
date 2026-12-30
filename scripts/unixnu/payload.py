@@ -200,6 +200,7 @@ def build(ctx, kernel=None):
             raise Error('--skip-setup edits the Data seed: pass the original one with --data-ramdisk FILE')
         if not spec.get('skip_setup_tool'):
             raise Error('board.toml [payload] has no skip_setup_tool')
+        seed_sha = sha256_file(data)
         data = skip_setup_seed(ctx, data, spec['skip_setup_tool'], [str(arg) for arg in spec.get('skip_setup_args', [])])
     addon = expand(args.gpu_addon) if getattr(args, 'gpu_addon', None) else None
     if addon and (not addon.is_file() or addon.read_bytes()[:8] != b'NGPUADD2'):
@@ -226,7 +227,12 @@ def build(ctx, kernel=None):
     shutil.rmtree(stage, ignore_errors=True)
     payloads = stage / 'EFI/UniXNU/Payloads'
     payloads.mkdir(parents=True)
+    if not kernel.stat().st_size:
+        raise Error('empty source kernel')
+    source_sha = sha256_file(kernel)
     shutil.copyfile(kernel, payloads / 'kernel.macho')
+    if sha256_file(payloads / 'kernel.macho') != source_sha or sha256_file(kernel) != source_sha:
+        raise Error('kernel changed or was corrupted during payload copy')
     # The entry probe (stage bars, optional reset) is wanted with either setting; the panic screen is only one part of it.
     if spec.get('panic_screen') or spec.get('entry_probe_reset_delay'):
         probe = (['--reset-delay', str(int(spec['entry_probe_reset_delay']))]
@@ -287,6 +293,10 @@ def build(ctx, kernel=None):
             boot_args = ' '.join([line, *spec.get('install', {}).get('confirm_args', [])])
             run(['python3', ctx.tree / 'scripts/seal-source-crypto-kernel.py', payloads / 'kernel.macho', '--kernel-args', boot_args],
                 cwd=ctx.tree, env=dict(os.environ, **kernel_step.version_env({}, ctx)), log_file=ctx.logs / 'payload-seal.log')
+    staged = payloads / 'kernel.macho'
+    if not staged.is_file() or not staged.stat().st_size:
+        raise Error('missing or empty transformed kernel')
+    staged_sha = sha256_file(staged)
     if trust:
         shutil.copyfile(trust, payloads / 'kernel.macho.trustcache')
     if addon:
@@ -358,8 +368,22 @@ def build(ctx, kernel=None):
     content = sum(p.stat().st_size for p in stage.rglob('*') if p.is_file())
     if content > size * 1024 * 1024:
         raise Error(f'the payload files take {content >> 20} MiB; raise size_mib (now {size}) in board.toml [payload]')
-    write_volume(stage, image, spec.get('volume', 'UNIXNU')[:11], size)
-    data_report = {'kernel_sha256': sha256_file(kernel), 'payload_kernel_sha256': sha256_file(payloads / 'kernel.macho'),
+    if sha256_file(staged) != staged_sha:
+        raise Error('transformed kernel changed before writing payload')
+    # Give the volume producer an empty, private destination. Merely touching a previous
+    # image cannot satisfy this attempt, even when the two kernels have the same length.
+    with tempfile.TemporaryDirectory(dir=out, prefix='.volume-') as directory:
+        candidate = Path(directory) / image.name
+        candidate.touch()
+        write_volume(stage, candidate, spec.get('volume', 'UNIXNU')[:11], size)
+        if not candidate.is_file() or not candidate.stat().st_size or candidate.is_symlink():
+            raise Error('volume producer did not write a nonempty image')
+        if image.exists() and candidate.samefile(image):
+            raise Error('volume producer reused the previous image')
+        if sha256_file(kernel) != source_sha or sha256_file(staged) != staged_sha:
+            raise Error('source or staged kernel changed during payload creation')
+        candidate.replace(image)
+    data_report = {'payload_kernel_bytes': staged.stat().st_size, 'kernel_sha256': source_sha, 'payload_kernel_sha256': staged_sha,
                    'adt_sha256': sha256_file(payloads / 'kernel.macho.adt'), 'kernel_args': line,
                    'trust_cache_sha256': sha256_file(trust) if trust else None, 'gpu_addon_sha256': sha256_file(addon) if addon else None,
                    'data_ramdisk_sha256': sha256_file(data) if data else None, 'skip_setup': bool(getattr(args, 'skip_setup', False)), 'panic_screen': bool(spec.get('panic_screen')),
@@ -368,6 +392,9 @@ def build(ctx, kernel=None):
                    if auth_blob else None,
                    'system_volume_auth_source': spec.get('system_volume_auth_source'),
                    'hardware_tested': False}
+    if data_report['skip_setup']:
+        data_report['seed_sha256'] = seed_sha
+    ctx.payload_result = data_report
     report.write_text(json.dumps(data_report, indent=2) + '\n')
     shutil.rmtree(stage)
     log(f'payload: {image} ({image.stat().st_size >> 20} MiB)')
