@@ -53,6 +53,11 @@ def info(message):
 
 
 def rewrite_sources():
+    inc = XNU / 'makedefs/MakeInc.dir'
+    source = inc.read_text()
+    revised = source.replace('\t$(_v)$(MAKE) ', '\t+$(_v)$(MAKE) ')
+    if revised != source:
+        inc.write_text(revised)
     doconf = XNU / 'SETUP/config/doconf'
     tcsh = shutil.which('tcsh')
     if tcsh and doconf.is_file() and not Path('/bin/csh').exists():
