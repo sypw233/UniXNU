@@ -47,7 +47,7 @@ kernel_args = ["-v", "serial=3", "debug=0x14e"]
 | 表 | 键 | 含义 |
 | --- | --- | --- |
 | `board` | `soc_source` | 固定的 `kind = "soc"` 源码名称 |
-| `board` | `os_profile` | `profiles/os/` 下的目录名 |
+| `board` | `os_profile` | 先在核心 `profiles/os/` 下查找同名目录，找不到时使用设备 `os-profiles/` 下的目录 |
 | `components` | `include` | 规范组件 ID，依赖按构建顺序解析 |
 | `kernel` | `config_fragments` | 有序的配置片段 |
 | `kernel` | `patch_series` | 有序的 series 文件 |

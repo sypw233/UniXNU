@@ -81,9 +81,9 @@ Assign the port's existing settings to these locations:
 
 | Settings | Location |
 | --- | --- |
-| Common ARM64 configuration and patches | `UniXNU/profiles/arch/arm64/` |
+| Common ARM64 configuration and patches | `UniXNU/profiles/arch/arm64/` or `UniXNU/profiles/arch/arm64e/` |
 | SoC registers, interrupts, CPU topology and platform operations | `UniXNU-<soc>-common` |
-| XNU/IPSW versions, prelink roots, ABI and OS fixes | `UniXNU/profiles/os/<profile>/` |
+| XNU/IPSW versions, prelink roots, ABI and OS fixes | `UniXNU/profiles/os/<profile>/` or `<device>/os-profiles/<profile>/` |
 | Board wiring, enabled peripherals, firmware and power policy | Device DTS, `board.toml` and `package/` |
 | Partition layout and image parameters | Device `board.toml` |
 | Reusable driver recipes and dependencies | `UniXNU/components.toml` and component repositories |

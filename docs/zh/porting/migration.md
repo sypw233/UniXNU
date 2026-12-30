@@ -57,9 +57,9 @@ git -C <component-checkout> status --short
 
 | 配置 | 位置 |
 | --- | --- |
-| ARM64 公共配置和补丁 | `UniXNU/profiles/arch/arm64/` |
+| ARM64 公共配置和补丁 | `UniXNU/profiles/arch/arm64/` 或 `UniXNU/profiles/arch/arm64e/` |
 | SoC 寄存器、中断、CPU 拓扑和平台操作 | `UniXNU-<soc>-common` |
-| XNU/IPSW 版本、预链接根组件、ABI 和 OS 修复 | `UniXNU/profiles/os/<profile>/` |
+| XNU/IPSW 版本、预链接根组件、ABI 和 OS 修复 | `UniXNU/profiles/os/<profile>/` 或 `<device>/os-profiles/<profile>/` |
 | 板级连接、启用的外设、固件和电源策略 | 设备 DTS、`board.toml` 和 `package/` |
 | 分区布局和镜像参数 | 设备 `board.toml` |
 | 可复用驱动配方和依赖 | `UniXNU/components.toml` 与组件仓库 |

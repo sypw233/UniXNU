@@ -72,7 +72,7 @@ trustcache_tag = "xnu-8796.101.5"
 
 The kernel reference set also pins `libpthread` at `libpthread-519.120.4` and `corecrypto-2023` at commit `11fba65`. The source providers compile against the XNU compile records.
 
-The build target is:
+The iPadOS 17.7.11 profile uses the following build settings.
 
 ```
 SDKROOT=iphoneos
@@ -84,7 +84,7 @@ ARM64_PLKSEG_ADDR=0xfffffff004004000
 DEPLOYMENT_TARGET_FLAGS="-miphoneos-version-min=17.0 -DXNU_TARGET_OS_IOS"
 ```
 
-`BCM2837` selects the 4 KiB page layout. The OS profile selects the architecture, deployment version and ABI. macOS 27 uses arm64e, a 27.0 deployment target and `-DXNU_TARGET_OS_OSX`; prelink uses the selected macOS kernelcache.
+`BCM2837` names the machine configuration. `CONFIG_XNU_ARM64_16K_PAGES` selects 16 KiB (`y`) or 4 KiB (`n`) CPU pages. If unset, the driver reads `[arch] page_size`. The OS profile selects the architecture, deployment version and ABI. macOS 27 uses arm64e, a 27.0 deployment target and `-DXNU_TARGET_OS_OSX`. Prelink uses the selected macOS kernelcache.
 
 ## Defconfig flags
 

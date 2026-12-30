@@ -1,5 +1,7 @@
 # peridot 的 iOS 27 根卷认证输入
 
+> 下列文件名和摘要对应早期 D17AP 镜像。当前 V57AP 配置在[设备 board.toml](https://github.com/sypw233/UniXNU-peridot/blob/donor/v57ap/board.toml)的 `os_overrides."ios-27.0.1-24A446-v57ap"` 下。其 SystemVolume 输入为 `Firmware/043-70219-666.dmg.aea.root_hash`，208 字节 payload 的 SHA-256 为 `7e382d9ae6a4ceb4cf20826ec33e1a2ec3863ef30df2c7c9d25792de6cf2a2d4`。请按所选配置核对输入。
+
 ## 已确认的输入
 
 `/chosen/system-volume-auth-blob` 使用官方 iOS 27.0.1 `24A446` IPSW 中 `SystemVolume` 对应的成员

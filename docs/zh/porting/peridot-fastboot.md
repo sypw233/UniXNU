@@ -1,5 +1,7 @@
 # Redmi Turbo 3 的 Fastboot 连续查询与临时启动
 
+> 以下为 2026 年 12 月的复现记录。脚本和测试现由[设备仓库](https://github.com/sypw233/UniXNU-peridot/blob/donor/v57ap/AGENTS.md)维护，相关相对路径以该仓库为准。当前会话和证据判断遵循设备仓库的规则。
+
 本记录适用于 `peridot`、Windows WinUSB 和本仓库的限时 RAM 测试。设备必须已有匹配的专用 `unixnu` 根卷、可恢复的 Android 启动链和已解锁的引导加载程序。没有安装、切槽或写入启动分区的步骤。
 
 ## 复现和修复结果

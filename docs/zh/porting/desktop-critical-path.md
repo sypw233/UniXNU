@@ -1,5 +1,7 @@
 # peridot iOS 27.0.1 桌面推进路径
 
+> 本文保留 2026-12-23 的桌面调试计划。后续的 D17AP 交互测试与 V57AP M0 基线分别见[设备记录](https://github.com/sypw233/UniXNU-peridot/blob/donor/v57ap/porting.toml)，这里的待办和路径对应当时的环境。
+
 更新时间：2026-12-23
 
 ## 目标

@@ -69,7 +69,7 @@ trustcache_tag = "xnu-8796.101.5"
 
 内核参考源码还固定了 `libpthread`（`libpthread-519.120.4`）和 `corecrypto-2023`（commit `11fba65`）。源码提供者按 XNU 编译记录构建。
 
-构建目标：
+以下是 iPadOS 17.7.11 配置的构建参数。
 
 ```
 SDKROOT=iphoneos
@@ -81,7 +81,7 @@ ARM64_PLKSEG_ADDR=0xfffffff004004000
 DEPLOYMENT_TARGET_FLAGS="-miphoneos-version-min=17.0 -DXNU_TARGET_OS_IOS"
 ```
 
-`BCM2837` 携带 4 KiB 页布局。arm64 内核以 iOS 17 为目标，以匹配 iOS 16 或 iPadOS 17 kernelcache 的预链接 ABI；两个 arm64 目标使用同一套 arm64 补丁系列。
+`BCM2837` 是机器配置名。`CONFIG_XNU_ARM64_16K_PAGES` 选择 16 KiB（`y`）或 4 KiB（`n`）CPU 页，未设置时读取 `[arch] page_size`。OS 配置决定架构、部署版本和 ABI。macOS 27 使用 arm64e、27.0 部署目标和 `-DXNU_TARGET_OS_OSX`，预链接使用所选 macOS kernelcache。
 
 ## defconfig 开关
 

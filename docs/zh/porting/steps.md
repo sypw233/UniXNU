@@ -23,9 +23,9 @@ UniXNU 通过 UEFI 在 ARM64 设备上运行 iOS 或 macOS。架构见[欢迎页
 
 | 位置 | 需要选择或实现的内容 |
 | --- | --- |
-| `UniXNU/profiles/arch/arm64` | ARM64 通用构建配置和补丁 |
+| `UniXNU/profiles/arch/arm64` 或 `UniXNU/profiles/arch/arm64e` | ARM64 通用构建配置和补丁 |
 | `UniXNU-<soc>-common` | SoC 资源、DTSI、平台操作和补丁 |
-| `UniXNU/profiles/os/<profile>` | XNU/IPSW 版本、ABI、预链接和 OS 补丁 |
+| `UniXNU/profiles/os/<profile>` 或 `<device>/os-profiles/<profile>` | XNU/IPSW 版本、ABI、预链接和 OS 补丁 |
 | `UniXNU-<device>` | 板级连接、组件选择、固件和分区策略 |
 | 组件仓库 | 可复用驱动、库、加载器或工具 |
 | `uefi-<device>` | 固件平台和外设初始化 |

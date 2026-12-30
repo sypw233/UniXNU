@@ -132,9 +132,9 @@ include_dirs = ["soc:dts"]
 
 解析器按以下顺序读取：
 
-1. `UniXNU/profiles/arch/arm64/profile.toml`
+1. `UniXNU/profiles/arch/<arch>/profile.toml`，由 `[os] arch` 选择 `arm64`（默认）或 `arm64e`
 2. 所选 SoC 仓库的 `soc.toml`
-3. `UniXNU/profiles/os/<os_profile>/profile.toml`
+3. `UniXNU/profiles/os/<os_profile>/profile.toml`，核心仓库没有该目录时读取 `<device>/os-profiles/<os_profile>/profile.toml`
 4. 设备 `board.toml`
 
 表按键合并，普通数组替换继承数组。组件依赖按构建顺序补全。`unixnu status --json`
@@ -171,7 +171,7 @@ git = "https://github.com/UniXNU/UniXNU-sm8550-common"
 commit = "<40-character SoC commit>"
 ```
 
-`board.soc_source` 选择该源码的名称，`board.os_profile` 选择 UniXNU 的 OS 配置目录。
+`board.soc_source` 选择该源码的名称，`board.os_profile` 选择核心仓库或设备仓库中的 OS 配置目录。
 `proprietary-files.txt` 记录固件文件、来源和哈希。格式 2 的 `[device_tree]` 选择硬件
 DTS，共享生成器结合 `[payload.adt]` 输入和 OS 身份生成 ADT。
 

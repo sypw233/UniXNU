@@ -37,15 +37,17 @@ board packaging. Shared resources come from the selected SoC and component sourc
 > [!WARNING]
 > **Default Account & Password**: When `UNIXNU_LAB_PASSWORD` is not set in GitHub Secrets, CI creates the local administrator account `unixnu` with the public default password **`password`**, skips Setup Assistant (OOBE when `skip_setup = true`), and enables auto-login. **Change this password immediately after your first login.**
 
-Forking and running `.github/workflows/package.yml` works **with zero required secrets**:
+After adapting `board.toml`, the UEFI checkout and the output paths in `.github/workflows/package.yml`, the example workflow accepts these settings without requiring repository secrets.
 
-- `unique_chip_id` (optional input / `UNIXNU_UNIQUE_CHIP_ID` secret): defaults to public `00000001` in both CI and `scripts/package.sh`. On macOS 27.3, enable `aks-data-identity=2` so each device generates and persists a unique AKS identity in `/private/var/.unixnu-aks-identity-v1` on first boot. Set the input or secret to assign a device-specific platform seed.
-- `data_size_gib` (optional input / `UNIXNU_DATA_GIB`): overrides `[payload.runtime] data_gib` when creating a new installation Data seed. Cached seeds (`data-seed-v3-...`) are preserved across runs for the same seed/OS/page-size key.
-- `init_data` (default `true`): creates a new installation Data seed automatically when no cached seed exists, and preserves the cached seed on subsequent runs.
+- `unique_chip_id` (optional input / `UNIXNU_UNIQUE_CHIP_ID` secret): defaults to public `00000001` in this example workflow and its `scripts/package.sh`. The canonical `templates/package.sh` requires an explicit seed for boards with `unique_chip_id = "required"`. On macOS 27.3, enable `aks-data-identity=2` so each device generates and persists a unique AKS identity in `/private/var/.unixnu-aks-identity-v1` on first boot. Set the input or secret to assign a device-specific platform seed.
+- `data_size_gib` (optional input / `UNIXNU_DATA_GIB`) overrides `[payload.runtime] data_gib` when creating a new seed through `data_seed_tool`. Existing seeds retain their original size.
+- `init_data` defaults to `true` for first installations. For an existing installation, turn it off and restore the original seed from the cache or provide its HTTPS URL and SHA-256.
 - `header_version = 4` with `embed_ramdisk_in_kernel = true`: emits Android boot header v4 images with the `UNXNFAT1` payload embedded in the kernel image.
 - Remove `--skip-extract` in `.github/workflows/package.yml` once `scripts/extract-files.py` and `proprietary-files.txt` `@fetch` entries are configured.
 
 ## Packaging commands
+
+The template includes the iPadOS 27 defconfigs. Before running the macOS commands, add the macOS profile overrides and defconfig described in the [macOS guide](https://unixnu.com/porting/macos#device).
 
 ```sh
 scripts/package.sh --dry-run --os 27 --page-size 16k --gpu-backend native
@@ -54,7 +56,7 @@ scripts/package.sh --os 27 --page-size 16k --gpu-backend native --uefi ../uefi-e
 scripts/package.sh --os macos --page-size 16k --gpu-backend native --uefi ../uefi-example --init-data
 
 # Custom Data volume size and optional platform seed
-UNIXNU_DATA_GIB=128 UNIXNU_UNIQUE_CHIP_ID=<8 hex digits> scripts/package.sh --os macos --init-data --uefi ../uefi-example
+UNIXNU_DATA_GIB=128 UNIXNU_UNIQUE_CHIP_ID=00000001 scripts/package.sh --os macos --init-data --uefi ../uefi-example
 ```
 
 Pass `--page-size 4k` to build the optional 4 KiB CPU defconfig (`*_4k_defconfig`),

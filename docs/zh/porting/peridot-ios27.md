@@ -4,7 +4,9 @@
 
 > **状态说明（2026-12-30）**：本页是早期基于 D17AP ABI 的 peridot 适配记录，保留作历史数据。当前主线 `peridot/ios27-mainline` 已迁移到 `ios-27.0.1-24A446-v57ap`（V57AP `iPhone18,3` donor profile、原生 16 KiB 页表）；当前实现与真机基线见设备仓库 `sypw233/UniXNU-peridot` 的 `donor/v57ap` 分支及其 `porting.toml`。
 
-## 当前结果
+2026-12-28 的基线记录了 7 核和 8 核运行、滑动解锁和主屏交互。2026-12-29 的 V57AP M0 轮次 `20261229-151304-3731f750b8` 在 281 秒内记录了 141 个 BootLog 槽位，`launchd`、`backboardd` 和 `SpringBoard` 存活，DPU 零拷贝翻页 4,948 次，GPU 提交 4,965 个 IB，该轮未记录 GPU 挂死或 fault。两轮结果按各自镜像归属，详见[设备记录](https://github.com/sypw233/UniXNU-peridot/blob/donor/v57ap/porting.toml)。
+
+## 早期 D17AP 结果
 
 本机已创建独立 `unixnu` 分区并部署 24A446 系统卷。初版 `c48fb3ced5c6` 内核集合有 468 个不同的桩目标。当前尚未验证 iOS 根卷挂载、launchd 或 SpringBoard。下方早期分区地址仅描述变更前的设备。
 

@@ -73,7 +73,7 @@ These repositories are device forks that track an official driver. They are link
 | Nothing Phone (3a) | NativeAdreno, NativeUfs | [rootstockos/NativeAdreno](https://github.com/rootstockos/NativeAdreno), [rootstockos/NativeUfs](https://github.com/rootstockos/NativeUfs) |
 | OnePlus 6T | NativeAdreno, NativeMetal | [johnpanos/NativeAdreno](https://github.com/johnpanos/NativeAdreno), [johnpanos/NativeMetal](https://github.com/johnpanos/NativeMetal) |
 | Xiaomi 13 Pro | NativeUfs | [pubglite55/NativeUfs](https://github.com/pubglite55/NativeUfs) |
-| OnePlus 5 | NativeUfs | [lss717/NativeUfs](https://github.com/lss717/NativeUfs) |
+| OnePlus 5 | CheeseburgerUfs | [lss717/UniXNU-Cheeseburger](https://github.com/lss717/UniXNU-Cheeseburger/tree/2922b1b21556a571259c1e04cb1e0f18b8747e02/drivers/CheeseburgerUfs) |
 | QEMU virt | NativeAdreno, NativeMetal, NativeMobileDisplay, NativeUfs | [xVanTuring/NativeAdreno](https://github.com/xVanTuring/NativeAdreno), [xVanTuring/NativeMetal](https://github.com/xVanTuring/NativeMetal), [xVanTuring/NativeMobileDisplay](https://github.com/xVanTuring/NativeMobileDisplay), [xVanTuring/NativeUfs](https://github.com/xVanTuring/NativeUfs) |
 | Benesse TAB-A04-BR3 | NativeMetal | [mouseos/NativeMetal](https://github.com/mouseos/NativeMetal) |
 | Unisoc devices | NativeUfs | [N1709/NativeUfs](https://github.com/N1709/NativeUfs) |

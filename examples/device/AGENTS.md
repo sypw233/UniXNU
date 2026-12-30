@@ -47,10 +47,11 @@ scripts/package.sh --os 27 --page-size 16k --gpu-backend native --uefi ../uefi-e
 scripts/package.sh --os macos --page-size 16k --gpu-backend native --uefi ../uefi-example --init-data
 ```
 
-The platform seed (`UNIXNU_UNIQUE_CHIP_ID`) and the firmware checkout are not in
-any repository. `.github/workflows/package.yml` runs the same script on a `macos-26`
-runner with `UniXNU`, `NativeMetal`, and the board UEFI checkout beside it: run it
-in a fork, set the seed as the fork's secret, download the images, then delete the run.
+For macOS, add the profile overrides and matching defconfig before using the
+last command. Replace `REPLACE/uefi-example` and the example output paths in
+`.github/workflows/package.yml`. The workflow uses the `unique_chip_id` input,
+then the `UNIXNU_UNIQUE_CHIP_ID` secret, then `00000001`. Disable `init_data`
+and preserve the original Data seed when rebuilding an existing installation.
 
 For a Mu-Silicium initrd payload, include `UniXNURamDiskDxe`, `DiskIoDxe`, and
 FAT support in the firmware DSC and FDF. Follow

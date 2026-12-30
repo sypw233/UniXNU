@@ -6,7 +6,7 @@
 
 选项写在命令之后。驱动从 `-D`、`UNIXNU_DEVICE`、本地构建文件或 `out/state.json` 读取设备仓库。
 
-`kernel`、`package`、`firmware`、`payload`、`prelink` 和 `userdata` 是 `build <step>` 的快捷命令。在 [unixnu.local.toml](/zh/reference/configuration#local-build-inputs) 保存路径和启动参数后，可运行 `./unixnu kernel`、`./unixnu firmware`、`./unixnu payload` 和 `./unixnu bootimg`。`--config FILE` 选择其他本地构建文件，`status --json` 的 `build_config` 字段显示其路径。
+`kernel`、`package`、`firmware`、`payload`、`prelink`、`runtime` 和 `userdata` 是 `build <step>` 的快捷命令。在 [unixnu.local.toml](/zh/reference/configuration#local-build-inputs) 保存路径和启动参数后，可运行 `./unixnu kernel`、`./unixnu firmware`、`./unixnu payload` 和 `./unixnu bootimg`。`--config FILE` 选择其他本地构建文件，`status --json` 的 `build_config` 字段显示其路径。
 
 ## 命令
 
@@ -46,14 +46,14 @@ unixnu ipsw fetch [COMPONENT...]
 ### build
 
 ```
-unixnu build [kernel] [package] [firmware] [payload] [prelink] [userdata]
+unixnu build [all] [userdata] [runtime] [kernel] [prelink] [package] [payload] [firmware]
 ```
 
-选择 userdata 时先执行该步骤，然后按 kernel（含预链接）、package、payload、firmware 顺序执行。未选 kernel 时可单独执行 prelink。默认和 `all` 选择 kernel、package、payload、firmware；按[构建指南](/zh/building)分开执行可逐项检查产物。
+省略步骤或指定 `all` 会选择 kernel、package、payload 和 firmware。需要可选步骤时逐项列出，不加 `all`。选中 `userdata` 时先执行它。`runtime` 或 `payload` 会在编译内核前准备运行时输入。kernel 包含预链接，之后依次执行 package、payload 和 firmware。按[构建指南](/zh/building)分步执行可检查各项产物。
 
 `build prelink` 只重做预链接。
 
-`build kernel` 在链接前运行生成编译记录的构建和 `[kernel] archives` 中的静态库脚本。
+`build kernel` 按顺序准备补丁，生成编译记录，并在链接前执行所选组件的构建步骤和 `[kernel] archives` 命令。`component:<ID>` 指定组件构建步骤的位置。
 
 `build userdata --dry-run` 检查 IPSW 和分区大小。
 
@@ -63,7 +63,15 @@ unixnu build [kernel] [package] [firmware] [payload] [prelink] [userdata]
 unixnu bootimg [--fd FILE] [--dtb FILE] [--ramdisk FILE|none] [-o FILE]
 ```
 
-打包启动镜像。固件卷默认取 `--uefi` 下的输出，ramdisk 默认取负载输出。
+即使已用 `--fd` 指定固件卷，`bootimg` 仍需通过 `--uefi` 或 `UNIXNU_UEFI` 等方式指定 Mu-Silicium 仓库。默认使用固件构建产物，存在 payload 镜像时将其用作 ramdisk。可用 `--ramdisk none` 指定空 ramdisk。
+
+### vendor_boot
+
+```
+unixnu vendor_boot --stock FILE [--ramdisk FILE|none] [--ramdisk-addr ADDR] [--verify-against] [-o FILE]
+```
+
+替换原厂 `vendor_boot` v4 镜像中的 ramdisk，保留设备树、ramdisk 表、bootconfig 和 vbmeta，并调整 AVB footer 的位置。原窗口不足时用 `--ramdisk-addr` 指定新地址。`--verify-against` 会先用原厂 ramdisk 重打包，逐字节核对原镜像。默认输出为 `--stock` 同目录下的 `vendor_boot.img`。
 
 ### status
 
@@ -72,8 +80,6 @@ unixnu bootimg [--fd FILE] [--dtb FILE] [--ramdisk FILE|none] [-o FILE]
 ```
 unixnu status [--json]
 ```
-
-打印设备、输出根、配置路径和每个模块来源。标记本地模块并报告未固定的模块。
 
 ### clean
 
@@ -96,7 +102,7 @@ unixnu release [--os VERSION] [--no-deps] [--check]
 | 选项 | 含义 |
 | --- | --- |
 | `-D DIR`、`--device DIR` | 设备仓库 |
-| `--os VERSION` | 本次运行的 OS profile：`17`、`26`、`27`、`macos-27` 或 `profiles/os` 目录名，输出目录随之变化 |
+| `--os VERSION` | `17`、`26`、`27` 选择 iPadOS，`macos-27` 选择 macOS。也可指定核心 `profiles/os/` 或设备 `os-profiles/` 下的完整配置名。 输出目录随配置变化。 |
 | `--out DIR` | 输出根 |
 | `-j N`、`--jobs N` | 并行任务 |
 | `--local DIR` | 与本仓库布局相同的本地树 |
@@ -108,7 +114,11 @@ unixnu release [--os VERSION] [--no-deps] [--check]
 | `--local-module [KIND:]NAME=PATH` | 单个本地模块，可重复 |
 | `--uefi DIR` | Mu-Silicium 仓库 |
 | `--edk2 DIR` | Mu_Basecore 仓库 |
+| `--clang-bin DIR` | EDK II 使用的 clang、lld-link、llvm-lib 和 llvm-rc 所在目录 |
+| `--kernel-sdk DIR` | 内核和预链接使用的导出 iPhoneOS SDK |
+| `--kernel-tools DIR` | 内核和预链接使用的导出工具链 bin 目录 |
 | `--kernelcache FILE` | 原始解压 kernelcache |
+| `--skip-prelink` | 将原生内核写入 `kernel.macho`，跳过 kernelcache kext 合并 |
 | `--skip-preflight` | 跳过板级预检 |
 | `--kernel FILE` | 负载使用的预链接内核 |
 | `--kernel-arg NAME[=VALUE]` | 额外内核参数；与 `[payload] kernel_args` 同名时替换，可重复 |
@@ -117,9 +127,13 @@ unixnu release [--os VERSION] [--no-deps] [--check]
 | `--owner-trust-cache FILE` | owner 签名的包，包含原始缓存和额外模块。替换 `--trust-cache`，并跳过板级允许列表 |
 | `--skip-setup` | 在 Data 种子副本中标记 Setup 完成 |
 | `--data-ramdisk FILE` | Data ramdisk 种子 |
+| `--init-data` | 在包含内核构建和运行时准备的首次安装中创建并保留 Data 种子，与 `--data-ramdisk` 互斥 |
+| `--gpu-addon FILE` | 指定 GPU 附加包。复用已有运行时输入时配合对应的 `--owner-trust-cache` |
+| `--gpu-backend native\|m2v` | 构建运行时附加包时选择 NativeMetal 或旧版 AdrenoMetal 后端 |
 | `--unique-chip-id HEX` | ADT 平台种子 |
 | `--ipsw PATH_OR_URL` | 目标 IPSW |
 | `--dry-run` | userdata 试运行 |
+| `--object NAME=FILE[:OFFSET]` | 为 userdata 添加数据对象，可指定文件起始字节偏移，可重复使用 |
 | `--target DEBUG\|RELEASE` | EDK II 目标 |
 | `--fd FILE` | bootimg 的固件卷 |
 | `--dtb FILE` | bootimg 的编译设备树 |
@@ -137,6 +151,11 @@ unixnu release [--os VERSION] [--no-deps] [--check]
 | `UNIXNU_OUT` | `--out` |
 | `UNIXNU_UEFI` | `--uefi` |
 | `UNIXNU_EDK2` | `--edk2` |
+| `CLANG_BIN` | `--clang-bin` |
+| `UNIXNU_KERNEL_SDK` | `--kernel-sdk` |
+| `UNIXNU_KERNEL_TOOLS` | `--kernel-tools` |
+| `UNIXNU_GPU_BACKEND` | `--gpu-backend` |
+| `UNIXNU_BOOT_MENU_THEME` | `--boot-menu-theme` |
 | `UNIXNU_KERNELCACHE` | `--kernelcache` |
 | `UNIXNU_DTB` | `--dtb` |
 | `UNIXNU_IPSW` | `--ipsw` |

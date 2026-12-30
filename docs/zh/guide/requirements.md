@@ -18,7 +18,7 @@
 | git、make | 拉取、固件 | Xcode command line tools 或 Homebrew |
 | cmake、ninja | 内核参考源码 | `brew install cmake ninja` |
 | unifdef | libdispatch 头文件 | `brew install unifdef` |
-| LLVM 与 lld | 内核、固件、启动镜像 | `brew install llvm` |
+| LLVM 与 lld | 内核、固件、启动镜像 | `brew install llvm lld` |
 | Rust 1.98.0 与 rust-src | Metal 桥接库 | `rustup toolchain install 1.98.0 --profile minimal --component rust-src` |
 | mtools | 负载卷 | `brew install mtools` |
 | dtc | 设备树属性 | `brew install dtc` |
@@ -88,25 +88,23 @@ sudo scripts/linux/setup-toolchain.py --package-manager none --llvm-config /path
 | owner trust cache 包 | 负载 | `--owner-trust-cache FILE` | |
 | Data ramdisk 种子 | 负载 | `--data-ramdisk FILE` | |
 | 平台种子 | 负载 | `--unique-chip-id HEX` | `UNIXNU_UNIQUE_CHIP_ID` |
-| 预编译静态库 | 内核 | 负载可用 `--kernel FILE` | |
+| 预链接内核 Mach-O | payload | `--kernel FILE` | |
 | edk2 或 Mu_Basecore 树 | package、固件 | `--edk2 DIR` | `UNIXNU_EDK2` |
 
 ### 目标 IPSW
 
-OS 配置的目标可以是 iOS、iPadOS 或 macOS 恢复镜像，镜像类别须与设备身份一致（[MobileGestalt](/zh/guide/mobilegestalt#ipados-与-ios)）。arm64 目标为 iOS 16 和 iPadOS 17，arm64e 目标为 iOS 27、iPadOS 27 和 macOS 27。
+恢复镜像须与所选的[设备身份](/zh/guide/mobilegestalt#ipados-与-ios)匹配。下表列出核心仓库中的配置和 [peridot 设备仓库](https://github.com/sypw233/UniXNU-peridot/tree/donor/v57ap/os-profiles)提供的 V57AP 配置。
 
-| 架构 | 目标 | 版本 | Build | 恢复镜像 |
-| --- | --- | --- | --- | --- |
-| arm64 | iOS，iPhone X（iPhone10,3、iPhone10,6） | 16.7.16 | 20H392 | [iPhone10,3,iPhone10,6_16.7.16_20H392_Restore.ipsw](https://updates.cdn-apple.com/2025FallFCS/fullrestores/122-77006/1158E502-D76D-4226-AA06-ED5E30CD1111/iPhone10,3,iPhone10,6_16.7.16_20H392_Restore.ipsw) |
-| arm64 | iPadOS，iPad Pro 12.9 英寸第二代（iPad7,1） | 17.7.11 | 21H461 | [iPad_Pro_HFR_17.7.11_21H461_Restore.ipsw](https://updates.cdn-apple.com/2025SpringFCS/fullrestores/122-77166/DCA6CFE8-90E9-4B92-880D-3DE171798E40/iPad_Pro_HFR_17.7.11_21H461_Restore.ipsw) |
-| arm64e | iOS，iPhone 16 Pro（iPhone17,1） | 27.0.1 | 24A446 | [iPhone17,1_27.0.1_24A446_Restore.ipsw](https://updates.cdn-apple.com/2026FallFCS/59ffd938-75b6-41e5-af04-f4295ee8aeb3/iPhone17,1_27.0.1_24A446_Restore.ipsw) |
-| arm64e | iPadOS，iPad Pro M5（iPad17,1 至 iPad17,4） | 27.0.1 | 24A446 | [iPad17,1,iPad17,2,iPad17,3,iPad17,4_27.0.1_24A446_Restore.ipsw](https://updates.cdn-apple.com/2026FallFCS/6074e110-d48d-40c2-b0e8-b611520941a3/iPad17,1,iPad17,2,iPad17,3,iPad17,4_27.0.1_24A446_Restore.ipsw) |
+| 架构 | 配置 | 所选产品 | 恢复镜像 |
+| --- | --- | --- | --- |
+| arm64 | `ipados-17.7.11-21H461` | `iPad7,1` | [iPad_Pro_HFR_17.7.11_21H461_Restore.ipsw](https://updates.cdn-apple.com/2025SpringFCS/fullrestores/122-77166/DCA6CFE8-90E9-4B92-880D-3DE171798E40/iPad_Pro_HFR_17.7.11_21H461_Restore.ipsw) |
+| arm64e | `ipados-26.5.2-23F84` | `iPad17,3` | [iPad17,1,iPad17,2,iPad17,3,iPad17,4_26.5.2_23F84_Restore.ipsw](https://updates.cdn-apple.com/2026SpringFCS/fullrestores/140-25976/000BB0A6-045B-47FF-AE4E-D8BF722E24FD/iPad17,1,iPad17,2,iPad17,3,iPad17,4_26.5.2_23F84_Restore.ipsw) |
+| arm64e | `ipados-27.0.1-24A446` | `iPad17,3` | [iPad17,1,iPad17,2,iPad17,3,iPad17,4_27.0.1_24A446_Restore.ipsw](https://updates.cdn-apple.com/2026FallFCS/6074e110-d48d-40c2-b0e8-b611520941a3/iPad17,1,iPad17,2,iPad17,3,iPad17,4_27.0.1_24A446_Restore.ipsw) |
+| arm64e | `ios-27.0.1-24A446` | `iPhone14,5` | [iPhone14,5_27.0.1_24A446_Restore.ipsw](https://updates.cdn-apple.com/2026FallFCS/90c4b7bf-5459-4bc4-9699-76de783e3f74/iPhone14,5_27.0.1_24A446_Restore.ipsw) |
+| arm64e | `ios-27.0.1-24A446-v57ap` | `iPhone18,3` | [iPhone18,3_27.0.1_24A446_Restore.ipsw](https://updates.cdn-apple.com/2026FallFCS/052dd27b-a831-4746-b00a-2e6a7f5a5586/iPhone18,3_27.0.1_24A446_Restore.ipsw) |
+| arm64e | `macos-27.3-26C5035r` | `Mac17,11` | [UniversalMac_27.3_26C5035r_Restore.ipsw](https://updates.cdn-apple.com/2026FallSeed/53df7654-4865-4259-8dae-30177b76f104/UniversalMac_27.3_26C5035r_Restore.ipsw) |
 
-iOS 16 与 iPadOS 17 都是 arm64 镜像，共用 arm64 补丁系列（`profiles/arch/arm64`），对其中一个的修复同样适用于另一个。链接来自 [ipsw.me](https://ipsw.me)，指向 Apple 服务器。
-
-macOS profile 的目标是 `UniversalMac_27.3_26C5035r_Restore.ipsw`（Mac17,11），URL 为该 profile 的 `[ipsw] url`，其余输入见 [macOS 配置](/zh/porting/macos#inputs)。
-
-设备仓库的 `[ipsw] url` 是默认来源，`--ipsw` 或 `UNIXNU_IPSW` 覆盖它。镜像下载到仓库外。
+默认 URL 取自合并后的配置项 `[ipsw] url`。可以用 `--ipsw` 或 `UNIXNU_IPSW` 为同一构建指定其他来源。本地镜像放在仓库外。另见 [macOS 输入](/zh/porting/macos#inputs)和 [ipsw.me 目录](https://ipsw.me)。
 
 设备仓库提供板级描述、内核 defconfig 和 `[kernel] archives` 中列出的静态库脚本。
 

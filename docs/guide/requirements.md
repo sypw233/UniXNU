@@ -18,7 +18,7 @@ The build driver supports macOS and Linux. On macOS, the kernel step uses Xcode 
 | git, make | fetch, firmware | Xcode command line tools or Homebrew |
 | cmake, ninja | kernel references | `brew install cmake ninja` |
 | unifdef | libdispatch headers | `brew install unifdef` |
-| LLVM with lld | kernel, firmware, boot image | `brew install llvm` |
+| LLVM with lld | kernel, firmware, boot image | `brew install llvm lld` |
 | Rust 1.98.0 with rust-src | Metal bridge | `rustup toolchain install 1.98.0 --profile minimal --component rust-src` |
 | mtools | payload volume | `brew install mtools` |
 | dtc | device tree properties | `brew install dtc` |
@@ -88,25 +88,23 @@ These inputs live outside the UniXNU repositories.
 | Owner trust cache bundle | payload | `--owner-trust-cache FILE` | |
 | Data ramdisk seed | payload | `--data-ramdisk FILE` | |
 | Platform seed | payload | `--unique-chip-id HEX` | `UNIXNU_UNIQUE_CHIP_ID` |
-| Prebuilt static archives | kernel | `--kernel FILE` for the payload, archives in the build tree | |
+| Prelinked kernel Mach-O | payload | `--kernel FILE` | |
 | edk2 or Mu_Basecore tree | package, firmware | `--edk2 DIR` | `UNIXNU_EDK2` |
 
 ### Target IPSW
 
-An OS profile targets an iOS, iPadOS or macOS restore image. The image family must match the device identity ([MobileGestalt](/guide/mobilegestalt#ipados-and-ios)). The arm64 targets are iOS 16 and iPadOS 17; the arm64e targets are iOS 27, iPadOS 27 and macOS 27.
+Match the restore image to the selected [device identity](/guide/mobilegestalt#ipados-and-ios). The table lists the core profiles and the V57AP profile supplied by the [peridot device repository](https://github.com/sypw233/UniXNU-peridot/tree/donor/v57ap/os-profiles).
 
-| Architecture | Target | Version | Build | Restore image |
-| --- | --- | --- | --- | --- |
-| arm64 | iOS, iPhone X (iPhone10,3, iPhone10,6) | 16.7.16 | 20H392 | [iPhone10,3,iPhone10,6_16.7.16_20H392_Restore.ipsw](https://updates.cdn-apple.com/2025FallFCS/fullrestores/122-77006/1158E502-D76D-4226-AA06-ED5E30CD1111/iPhone10,3,iPhone10,6_16.7.16_20H392_Restore.ipsw) |
-| arm64 | iPadOS, iPad Pro 12.9-inch 2nd generation (iPad7,1) | 17.7.11 | 21H461 | [iPad_Pro_HFR_17.7.11_21H461_Restore.ipsw](https://updates.cdn-apple.com/2025SpringFCS/fullrestores/122-77166/DCA6CFE8-90E9-4B92-880D-3DE171798E40/iPad_Pro_HFR_17.7.11_21H461_Restore.ipsw) |
-| arm64e | iOS, iPhone 16 Pro (iPhone17,1) | 27.0.1 | 24A446 | [iPhone17,1_27.0.1_24A446_Restore.ipsw](https://updates.cdn-apple.com/2026FallFCS/59ffd938-75b6-41e5-af04-f4295ee8aeb3/iPhone17,1_27.0.1_24A446_Restore.ipsw) |
-| arm64e | iPadOS, iPad Pro M5 (iPad17,1 to iPad17,4) | 27.0.1 | 24A446 | [iPad17,1,iPad17,2,iPad17,3,iPad17,4_27.0.1_24A446_Restore.ipsw](https://updates.cdn-apple.com/2026FallFCS/6074e110-d48d-40c2-b0e8-b611520941a3/iPad17,1,iPad17,2,iPad17,3,iPad17,4_27.0.1_24A446_Restore.ipsw) |
+| Architecture | Profile | Selected product | Restore image |
+| --- | --- | --- | --- |
+| arm64 | `ipados-17.7.11-21H461` | `iPad7,1` | [iPad_Pro_HFR_17.7.11_21H461_Restore.ipsw](https://updates.cdn-apple.com/2025SpringFCS/fullrestores/122-77166/DCA6CFE8-90E9-4B92-880D-3DE171798E40/iPad_Pro_HFR_17.7.11_21H461_Restore.ipsw) |
+| arm64e | `ipados-26.5.2-23F84` | `iPad17,3` | [iPad17,1,iPad17,2,iPad17,3,iPad17,4_26.5.2_23F84_Restore.ipsw](https://updates.cdn-apple.com/2026SpringFCS/fullrestores/140-25976/000BB0A6-045B-47FF-AE4E-D8BF722E24FD/iPad17,1,iPad17,2,iPad17,3,iPad17,4_26.5.2_23F84_Restore.ipsw) |
+| arm64e | `ipados-27.0.1-24A446` | `iPad17,3` | [iPad17,1,iPad17,2,iPad17,3,iPad17,4_27.0.1_24A446_Restore.ipsw](https://updates.cdn-apple.com/2026FallFCS/6074e110-d48d-40c2-b0e8-b611520941a3/iPad17,1,iPad17,2,iPad17,3,iPad17,4_27.0.1_24A446_Restore.ipsw) |
+| arm64e | `ios-27.0.1-24A446` | `iPhone14,5` | [iPhone14,5_27.0.1_24A446_Restore.ipsw](https://updates.cdn-apple.com/2026FallFCS/90c4b7bf-5459-4bc4-9699-76de783e3f74/iPhone14,5_27.0.1_24A446_Restore.ipsw) |
+| arm64e | `ios-27.0.1-24A446-v57ap` | `iPhone18,3` | [iPhone18,3_27.0.1_24A446_Restore.ipsw](https://updates.cdn-apple.com/2026FallFCS/052dd27b-a831-4746-b00a-2e6a7f5a5586/iPhone18,3_27.0.1_24A446_Restore.ipsw) |
+| arm64e | `macos-27.3-26C5035r` | `Mac17,11` | [UniversalMac_27.3_26C5035r_Restore.ipsw](https://updates.cdn-apple.com/2026FallSeed/53df7654-4865-4259-8dae-30177b76f104/UniversalMac_27.3_26C5035r_Restore.ipsw) |
 
-iOS 16 and iPadOS 17 are both arm64 images and share the arm64 patch series (`profiles/arch/arm64`); a fix to one applies to the other. The links come from [ipsw.me](https://ipsw.me) and point to Apple's servers.
-
-The macOS profile targets `UniversalMac_27.3_26C5035r_Restore.ipsw` (Mac17,11). Its URL is `[ipsw] url` of the profile, and its further inputs are in [macOS profile](/porting/macos#inputs).
-
-`[ipsw] url` in the device repository is the default. `--ipsw` or `UNIXNU_IPSW` overrides it. Download the image outside the repository.
+The default URL comes from `[ipsw] url` in the resolved configuration. Use `--ipsw` or `UNIXNU_IPSW` to supply another location for the same build. Store local images outside the repository. See [macOS inputs](/porting/macos#inputs) and the [ipsw.me catalog](https://ipsw.me) for reference.
 
 The device repository supplies the board description, the kernel defconfig and the archive builders listed in `[kernel] archives`.
 

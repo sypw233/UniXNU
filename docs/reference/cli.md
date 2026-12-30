@@ -6,7 +6,7 @@
 
 Options follow the command. The driver reads a device repository from `-D`, `UNIXNU_DEVICE`, the local build file, or `out/state.json`.
 
-`kernel`, `package`, `firmware`, `payload`, `prelink`, and `userdata` are shortcuts for `build <step>`. Save paths and boot arguments in [unixnu.local.toml](/reference/configuration#local-build-inputs), then run `./unixnu kernel`, `./unixnu firmware`, `./unixnu payload`, and `./unixnu bootimg`. `--config FILE` selects another local build file. `status --json` includes its path in `build_config`.
+`kernel`, `package`, `firmware`, `payload`, `prelink`, `runtime`, and `userdata` are shortcuts for `build <step>`. Save paths and boot arguments in [unixnu.local.toml](/reference/configuration#local-build-inputs), then run `./unixnu kernel`, `./unixnu firmware`, `./unixnu payload`, and `./unixnu bootimg`. `--config FILE` selects another local build file. `status --json` includes its path in `build_config`.
 
 ## Commands
 
@@ -46,10 +46,10 @@ unixnu ipsw fetch [COMPONENT...]
 ### build
 
 ```
-unixnu build [kernel] [package] [firmware] [payload] [prelink] [userdata]
+unixnu build [all] [userdata] [runtime] [kernel] [prelink] [package] [payload] [firmware]
 ```
 
-Runs userdata first when selected, then kernel (including prelink), package, payload and firmware. A standalone `prelink` runs when kernel is not selected. The default and `all` select kernel, package, payload and firmware. Use separate commands in [Building](/building) to inspect each artifact.
+With no steps or with `all`, the driver selects kernel, package, payload and firmware. Request optional steps explicitly, without `all`. It runs `userdata` first when selected, then prepares runtime inputs for `runtime` or `payload` before kernel compilation. Kernel includes prelink. Package, payload and firmware follow in that order. See [Building](/building) to inspect each output.
 
 `build prelink` repeats the prelink without rebuilding XNU.
 
@@ -63,7 +63,7 @@ Runs userdata first when selected, then kernel (including prelink), package, pay
 unixnu bootimg [--fd FILE] [--dtb FILE] [--ramdisk FILE|none] [-o FILE]
 ```
 
-Packs the boot image. The firmware volume defaults to the output under `--uefi`. The ramdisk defaults to the payload output when it exists.
+`bootimg` needs a Mu-Silicium checkout (`--uefi` or `UNIXNU_UEFI`) even with `--fd`. By default it uses the firmware build output and the payload image if present. Pass `--ramdisk none` for an empty ramdisk.
 
 ### vendor_boot
 
@@ -102,7 +102,7 @@ Runs the fixed steps `deps`, `preflight`, `patches`, `build`, `pack` and `verify
 | Option | Meaning |
 | --- | --- |
 | `-D DIR`, `--device DIR` | Device repository |
-| `--os VERSION` | OS profile for this run: `17`, `26`, `27`, `macos-27` or a `profiles/os` directory name. The output directory follows it |
+| `--os VERSION` | `17`, `26` and `27` select iPadOS. Use `macos-27` for macOS or a full profile name from the core `profiles/os/` or device `os-profiles/` directory. The output directory follows the profile. |
 | `--out DIR` | Output root |
 | `-j N`, `--jobs N` | Parallel jobs |
 | `--local DIR` | Local tree with this repository's layout |
@@ -114,7 +114,11 @@ Runs the fixed steps `deps`, `preflight`, `patches`, `build`, `pack` and `verify
 | `--local-module [KIND:]NAME=PATH` | One local module. Repeatable |
 | `--uefi DIR` | Mu-Silicium checkout |
 | `--edk2 DIR` | Mu_Basecore checkout |
+| `--clang-bin DIR` | EDK II directory containing clang, lld-link, llvm-lib and llvm-rc |
+| `--kernel-sdk DIR` | Exported iPhoneOS SDK for the kernel and prelink steps |
+| `--kernel-tools DIR` | Exported toolchain bin directory for the kernel and prelink steps |
 | `--kernelcache FILE` | Original decompressed kernelcache |
+| `--skip-prelink` | Stage the native kernel as `kernel.macho` without adding kernelcache kexts |
 | `--skip-preflight` | Skips the board preflight scripts |
 | `--kernel FILE` | Prelinked kernel for the payload |
 | `--kernel-arg NAME[=VALUE]` | Extra kernel argument. A name already in `[payload] kernel_args` is replaced. Repeatable |
@@ -123,9 +127,13 @@ Runs the fixed steps `deps`, `preflight`, `patches`, `build`, `pack` and `verify
 | `--owner-trust-cache FILE` | Owner-signed bundle with the original caches and extra modules. Replaces `--trust-cache` and skips the board allow-list |
 | `--skip-setup` | Marks Setup as done in a copy of the Data seed |
 | `--data-ramdisk FILE` | Data ramdisk seed |
+| `--init-data` | Create and retain a first-install Data seed in a build that includes kernel and runtime preparation. Mutually exclusive with `--data-ramdisk` |
+| `--gpu-addon FILE` | Supply a GPU addon for the payload. Pair it with the matching `--owner-trust-cache` when reusing runtime inputs |
+| `--gpu-backend native\|m2v` | Select NativeMetal or the legacy AdrenoMetal backend for runtime addon builds |
 | `--unique-chip-id HEX` | Platform seed for the ADT |
 | `--ipsw PATH_OR_URL` | Target IPSW |
 | `--dry-run` | Userdata dry run |
+| `--object NAME=FILE[:OFFSET]` | Add a userdata object from the file starting at the optional byte offset. Repeatable |
 | `--target DEBUG\|RELEASE` | EDK II target |
 | `--fd FILE` | Firmware volume for bootimg |
 | `--dtb FILE` | Compiled device tree for bootimg |
@@ -143,6 +151,11 @@ Runs the fixed steps `deps`, `preflight`, `patches`, `build`, `pack` and `verify
 | `UNIXNU_OUT` | `--out` |
 | `UNIXNU_UEFI` | `--uefi` |
 | `UNIXNU_EDK2` | `--edk2` |
+| `CLANG_BIN` | `--clang-bin` |
+| `UNIXNU_KERNEL_SDK` | `--kernel-sdk` |
+| `UNIXNU_KERNEL_TOOLS` | `--kernel-tools` |
+| `UNIXNU_GPU_BACKEND` | `--gpu-backend` |
+| `UNIXNU_BOOT_MENU_THEME` | `--boot-menu-theme` |
 | `UNIXNU_KERNELCACHE` | `--kernelcache` |
 | `UNIXNU_DTB` | `--dtb` |
 | `UNIXNU_IPSW` | `--ipsw` |

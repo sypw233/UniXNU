@@ -38,7 +38,27 @@
 | [uefi-sheng](https://github.com/UniXNU/uefi-sheng) | 小米平板 6S Pro UEFI 固件 |
 | [LLM-Docs](https://github.com/UniXNU/LLM-Docs) | 架构文档、性能基准与工程报告 |
 
-请使用 `--recurse-submodules` 克隆。贡献流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+### SM8635 与 `peridot` 配套仓库
+
+| 仓库 | 内容 |
+| --- | --- |
+| [sypw233/UniXNU](https://github.com/sypw233/UniXNU)（`peridot/ios27`） | 个人核心 fork，承载 iOS 27 配置、共享 `xnu-12377` 补丁、opt-in 钩子与 V57AP 回归基线 |
+| [sypw233/UniXNU-sm8635-common](https://github.com/sypw233/UniXNU-sm8635-common) | 高通 SM8635（Cliffs）共享内核配置、DTSI、SoC XNU 补丁与 `Sm8635Platform` 套件 |
+| [sypw233/UniXNU-peridot](https://github.com/sypw233/UniXNU-peridot) | 小米 POCO F6 / Redmi Turbo 3（`peridot`）板级仓库、设备补丁与真机移植记录 |
+
+## 快速开始
+
+在同一父目录下克隆 peridot 配套的三个分支，设备仓库通过本地 feed 读取相邻的 SoC 仓库。
+
+```sh
+git clone --branch peridot/ios27 --recurse-submodules https://github.com/sypw233/UniXNU.git
+git clone --branch xnu-43bit https://github.com/sypw233/UniXNU-sm8635-common.git
+git clone --branch donor/v57ap https://github.com/sypw233/UniXNU-peridot.git
+cd UniXNU
+./unixnu status --json -D ../UniXNU-peridot
+```
+
+对照[设备构建说明](https://github.com/sypw233/UniXNU-peridot/blob/donor/v57ap/docs/upstreaming.md)检查 `profiles.os` 和 `profiles.soc`。历史测试见 [D17AP 适配记录](docs/zh/porting/peridot-ios27.md)，贡献流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。请使用 `--recurse-submodules` 克隆。
 
 ## 许可证
 

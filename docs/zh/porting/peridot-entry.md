@@ -1,5 +1,7 @@
 # Redmi Turbo 3（peridot）XNU 入口临时启动测试
 
+> 本文记录早期 D17AP 测试包。文中的 WSL 全量复制脚本和产物路径仅用于追溯当时的构建，当前 V57AP 分仓构建见[设备仓库说明](https://github.com/sypw233/UniXNU-peridot/blob/donor/v57ap/docs/upstreaming.md)。
+
 本包仅供已解锁的备用机实验。Android v0 镜像内含 peridot UEFI、DarwinBoot、本地 arm64e DEVELOPMENT 内核和 32 MiB FAT16。测试用 D17AP 设备树使用临时身份值。未加入 Apple kernelcache 扩展、根卷或 Data 镜像。目标是在 XNU 启用 MMU 后请求复位，不会进入 iOS 桌面。未做真机验证，可能黑屏、卡死或意外重启。临时启动也会执行实验固件，不能保证数据安全。
 
 以下准备、单次启动和恢复步骤适用于最初的 MMU 测试包。已有专用根卷的开发机请看下方的 fileset 测试。

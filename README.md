@@ -36,7 +36,27 @@ Run iOS and macOS on non-Apple ARM64 hardware through UEFI. UniXNU provides the 
 | [uefi-sheng](https://github.com/UniXNU/uefi-sheng) | UEFI firmware for Xiaomi Pad 6S Pro |
 | [LLM-Docs](https://github.com/UniXNU/LLM-Docs) | Architecture notes, benchmarks, and engineering reports |
 
-Clone with `--recurse-submodules`. See [CONTRIBUTING.md](CONTRIBUTING.md).
+### SM8635 & `peridot` Companion Repositories
+
+| Repository | Contents |
+| --- | --- |
+| [sypw233/UniXNU](https://github.com/sypw233/UniXNU) (`peridot/ios27`) | Core fork carrying iOS 27 profile, shared `xnu-12377` patches, opt-in hooks, and V57AP regression fixtures |
+| [sypw233/UniXNU-sm8635-common](https://github.com/sypw233/UniXNU-sm8635-common) | Shared Qualcomm SM8635 ("Cliffs") configs, DTSI, SoC XNU patches, and `Sm8635Platform` kit |
+| [sypw233/UniXNU-peridot](https://github.com/sypw233/UniXNU-peridot) | Xiaomi POCO F6 / Redmi Turbo 3 (`peridot`) board repository, device patches, and bring-up records |
+
+## Getting Started
+
+For peridot, clone the three companion branches into the same parent directory. The device reads the adjacent SoC checkout through a local feed.
+
+```sh
+git clone --branch peridot/ios27 --recurse-submodules https://github.com/sypw233/UniXNU.git
+git clone --branch xnu-43bit https://github.com/sypw233/UniXNU-sm8635-common.git
+git clone --branch donor/v57ap https://github.com/sypw233/UniXNU-peridot.git
+cd UniXNU
+./unixnu status --json -D ../UniXNU-peridot
+```
+
+Check `profiles.os` and `profiles.soc` against the [device build notes](https://github.com/sypw233/UniXNU-peridot/blob/donor/v57ap/docs/upstreaming.md). See the [early D17AP record](docs/zh/porting/peridot-ios27.md) for historical results and [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines. Clone with `--recurse-submodules`.
 
 ## License
 

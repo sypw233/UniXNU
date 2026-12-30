@@ -1,14 +1,14 @@
 # 设备打包脚本
 
 **每个设备仓库必须遵守。** 设备仓库带有 `scripts/package.sh`，用一条命令从干净检出产出该设备的启动镜像和 payload。
-所有设备仓库中的脚本文本相同。板级只修改 `board.toml`，不修改脚本。
+板级参数写入 `board.toml`。
 
 ## 规则
 
 1. **一条命令。** `scripts/package.sh` 按下列固定步骤运行，写出产物和清单。第一个失败的步骤会终止运行并指出步骤名。
-2. **配置来自 TOML。** 脚本和 `unixnu release` 中不出现设备名、路径、尺寸、内核参数或版本。取值读自 `board.toml`（以及它选择的配置文件和 feeds）。缺少的值先加进 `board.toml`。
-3. **脚本是固定的。** UniXNU 仓库的 `templates/package.sh` 是唯一来源，设备仓库原样复制。脚本自己读取的板级值只有 `[package] unixnu`，即 UniXNU 检出的路径。
-4. **构建目标是参数。** 单一分支服务所有 OS 配置。`--os 17|27|macos-27|PROFILE` 为本次运行选择配置。随配置不同的取值写在 `board.toml` 的 `[os_overrides."<profile>"]` 下；不按目标建分支，也不为第二个目标另存驱动、补丁或优化。
+2. **配置来自 TOML。** 设备名、路径、尺寸和内核参数写入 `board.toml` 及其选择的配置和 feeds。脚本根据所选的 OS 配置解析版本别名和默认页大小。
+3. **使用统一脚本。** 从 UniXNU 复制 `templates/package.sh`。脚本读取 `[package] unixnu`、`[board] os_profile` 和 `[arch] page_size`，选择 4 KiB 变体时还会检查 defconfig 设置。`examples/device/` 内的副本另有默认平台种子，未指定厂商目录时也能调用 `extract-files.py`。
+4. **构建目标是参数。** 单一分支服务所有 OS 配置。`--os 17|26|27|macos-27|PROFILE` 为本次运行选择配置。随配置不同的取值写在 `board.toml` 的 `[os_overrides."<profile>"]` 下；不按目标建分支，也不为第二个目标另存驱动、补丁或优化。
 5. **源码已固定。** `deps` 只获取 `feeds.toml`、`.gitmodules` 和 `unixnu.lock` 指定的版本。
 
 ## 步骤
@@ -27,35 +27,31 @@
 ## 接口
 
 ```sh
-scripts/package.sh [--os 17|27|macos-27|PROFILE] [--no-deps] [--check] [unixnu 选项]
+scripts/package.sh [--os 17|26|27|macos-27|PROFILE] [--no-deps] [--check] [unixnu 选项]
 ```
 
 | 选项 | 含义 |
 | --- | --- |
-| `--os` | 本次运行的 OS 配置，默认取 `[board] os_profile` |
+| `--os` | 默认取 `[board] os_profile`，脚本也接受 `macos` 作为 `macos-27` 的别名 |
+| `--page-size` | CPU 页大小。iPadOS 17 和 26 要求 `4k`，iPadOS 27 和 macOS 27 默认 `16k`，其他配置取 `[arch] page_size`。把默认 16 KiB 改为 `4k` 时需提供对应的 `*_4k_defconfig` |
+| `--gpu-backend` | 构建运行时 GPU 附加包时选择 `native`（脚本默认）或 `m2v` |
+| `--dry-run` | 仅显示解析后的路径和 release 命令，不调用构建工具 |
 | `--no-deps` | 跳过 `deps`，用于源码已获取并固定的本机 |
 | `--check` | 运行 `deps`、`preflight` 和 `patches`，打印补丁列表后在任何构建之前停止 |
 
-其他 `unixnu` 选项（`--uefi`、`--kernelcache`、`--dtb`、`--out`、`-j`）原样传递。不在仓库中的本地输入来自 `unixnu.local.toml`。
+脚本把 `--uefi`、`--kernelcache`、`--out`、`-j` 等选项传给 `unixnu release`。本地设置也可来自 `unixnu.local.toml`。打包用的 DTB 通过 `[bootimg] dtb` 或 `UNIXNU_DTB` 指定。`--dtb` 是 `unixnu bootimg` 的选项。
 平台种子（`--unique-chip-id HEX` 或 `UNIXNU_UNIQUE_CHIP_ID`）和固件检出（`--uefi DIR` 或 `UNIXNU_UEFI`）不保存在任何仓库中；固件步骤把 `UNIXNU_UEFI` 传给板级的 preflight 脚本。
 
 ## 在 GitHub 上
 
-设备仓库带有 `.github/workflows/package.yml`。它在 macOS runner 上运行
-`scripts/package.sh`，UniXNU 和设备 UEFI 检出在设备仓库旁边，并把
-`boot.img`、`payload.img`、`kernel.macho` 和 `package.manifest.json` 作为
-运行的产物。
+`examples/device/.github/workflows/package.yml` 在 macOS 上运行。移植时先替换
+`REPLACE/uefi-example` 和示例输出路径。该工作流在设备仓库旁检出 UniXNU、
+NativeMetal 和设备 UEFI，安装主机工具，并以 `--skip-extract` 运行
+`scripts/package.sh`。需要厂商归档时先配置固件输入和提取步骤。
 
-运行自行安装工具（Homebrew 的 dtc、llvm、lld、cmake、mtools 和取 AEA 密钥的
-ipsw tap），并在构建前断言齐全。板级在 board.toml 的 `[firmware.image]` 钉住
-官方固件包；运行用并发 HTTP 分段下载，只保留列出的输入，删除源包，并生成
-固件卷构建所需的二进制模块。
-
-在设备仓库的 fork 中运行：
-
-1. fork 设备仓库，把它的 secret `UNIXNU_UNIQUE_CHIP_ID` 设为设备的平台
-   种子（8 位十六进制）。种子不在任何仓库中，镜像会把它编入，只对这台
-   设备有效。
+1. fork 设备仓库。示例工作流优先读取 `unique_chip_id` 输入，其次读取
+   `UNIXNU_UNIQUE_CHIP_ID` secret，最后使用公开默认值 `00000001`。
+   本地使用 `templates/package.sh` 时，若 `[payload.adt] unique_chip_id = "required"`，需自行提供平台种子。
 2. 在 Actions 的 package 中 Run workflow，选择 OS 配置。
 3. 下载产物后删除该运行（`gh run delete`）。产物是一台设备的启动镜像，
    不保留。
@@ -70,9 +66,11 @@ unixnu = "../UniXNU"
 "ipados-27.0.1-24A446" = "<device>_ipados27_defconfig"
 "macos-27.3-26C5035r" = "<device>_macos_defconfig"
 
+[os_overrides."ipados-17.7.11-21H461"]
+remove = ["payload.runtime.appsync"]
+
 [os_overrides."ipados-17.7.11-21H461".kernel]
-archives = [ ... ]
-remove = [ ... ]
+defconfig = "<device>_ipados17_defconfig"
 ```
 
 | 键 | 含义 |
@@ -97,7 +95,7 @@ remove = [ ... ]
 
 ## 验证
 
-产物缺失或与清单不符、内核命令行达到 1000 字节、`boot.img` 超过 `boot_partition_bytes`，`verify` 都会失败。启动这些产物是另一步，另行记录。
+产物缺失或与清单不符、内核命令行超过 1000 字节、`boot.img` 超过 `boot_partition_bytes`，`verify` 都会失败。启动这些产物是另一步，另行记录。
 
 ## 采用
 
@@ -130,12 +128,13 @@ UUID 写入内核配置。该命令只写本机构建文件，不擦除或刷写
 `out/<device>/<os_profile>/<config>/runtime/data.dbr`。
 持久化 Data 绑定的是 seed 的内容身份，仅保留 UUID 或从同一 IPSW 重做都不能替代原文件。
 
-Actions 会恢复安装对应的 seed 缓存，也支持原 seed 的下载 URL 加必填 SHA-256。
-缓存丢失时默认停止，只有明确选择 `init_data` 才会新建。工作流另提供保留一天的
-seed 备份下载；请自行长期保存，Actions 缓存不能作为永久备份。当前设备的原 seed
-无法从官方固件包恢复。macOS profile 使用同一个 runtime 表，
-`target = "macos27"`。它的 seed 由构建打印的命令以 root 身份制作，不使用 `--init-data`，
-见 [macOS 配置](/zh/porting/macos#data-seed)。
+示例 Actions 工作流在 iPadOS 27 和 macOS 下恢复缓存种子，也接受原种子的 HTTPS 地址和 SHA-256。
+`init_data` 默认开启。复用已有安装时关闭此项，这样缺少缓存和原种子时构建会停止。
+工作流单独保留一天的种子备份，请长期保存原件。固件包不包含这份种子。
+
+设置 `target = "macos27"` 和 `data_seed_tool` 后，在同时准备运行时输入和编译内核的构建中，
+`--init-data` 可以 root 身份或通过免交互的 `sudo` 运行种子工具。
+手动生成时按构建输出的命令操作，见 [macOS 配置](/zh/porting/macos#data-seed)。
 
 要复现已有镜像，可同时指定 `--gpu-addon FILE` 和配套的
 `--owner-trust-cache FILE`；省略二者则从源码构建。生成的二进制和 seed 不提交 Git。

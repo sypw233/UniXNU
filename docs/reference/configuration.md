@@ -48,7 +48,7 @@ applies to all user application bundles without per-app build inputs.
 | Table | Key | Meaning |
 | --- | --- | --- |
 | `board` | `soc_source` | Name of a pinned `kind = "soc"` source |
-| `board` | `os_profile` | Directory under `profiles/os/` |
+| `board` | `os_profile` | Directory name under the core `profiles/os/` or, if absent there, the device `os-profiles/` |
 | `components` | `include` | Canonical component IDs; dependencies are resolved in build order |
 | `kernel` | `config_fragments` | Ordered profile-relative configuration files |
 | `kernel` | `patch_series` | Ordered profile-relative series files |

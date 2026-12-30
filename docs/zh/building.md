@@ -217,7 +217,7 @@ Linux 路径使用相同的选定 profile、归档配方和预链接检查。随
 | 选项 | 含义 |
 | --- | --- |
 | `-D DIR` | 设备仓库，首次使用后会记住。 |
-| `--os VERSION` | 本次运行的 OS profile：`17`、`26`、`27`、`macos-27` 或 `profiles/os` 目录名，默认取 `board.os_profile`。 |
+| `--os VERSION` | `17`、`26`、`27` 选择 iPadOS，`macos-27` 选择 macOS。也可指定核心 `profiles/os/` 或设备 `os-profiles/` 下的完整配置名，默认取 `board.os_profile`。 |
 | `--out DIR` | 输出根目录，默认是本仓库的 `out/`。 |
 | `-j N` | 并行任务数，默认取 `JOBS` 或 CPU 数量。 |
 | `--target DEBUG\|RELEASE` | EDK II 构建目标，默认 `DEBUG`。 |
@@ -278,7 +278,7 @@ IPSW 按成员读取，远程 IPSW 不会整体下载。zip 目录和需要的�
 2. 运行 `prepare-xnu-source.py` 恢复缺失的 DriverKit 头文件。
 3. `startup.o.json` 不存在时，先运行一次 XNU 以生成编译记录。该轮可以在链接前停止。
 4. 按顺序运行所选组件构建命令和 `[kernel] archives` 辅助命令，`component:<ID>` 指定组件位置，依赖先运行。
-5. 为 `ARM64`、机型 `BCM2837`、配置 `DEVELOPMENT`、iOS 17 构建 XNU，并链接静态库。
+5. 按所选配置构建 XNU 并链接静态库。iPadOS 17 使用 `arm64`，iPadOS 26/27、iOS 27 和 macOS 27.3 使用 `arm64e`。最终配置中的 `CONFIG_XNU_ARM64_16K_PAGES` 决定 CPU 页大小，`y` 为 16 KiB，`n` 为 4 KiB。
 6. 用 `kits/XnuPrelink` 把原生内核与原始 kernelcache 预链接。重建会替换上一轮的结果。
 
 kernelcache 来自 IPSW，除非 `--kernelcache` 指定文件。`KernelCache` IM4P 的 LZFSE 负载由 macOS `compression_tool`（Linux 上为 `lzfse`）解码，选出 arm64 切片，并按 `[kernel.prelink] kernelcache_sha256` 校验。

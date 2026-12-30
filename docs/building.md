@@ -227,7 +227,7 @@ The Linux path uses the same selected profiles, archive recipes and prelink chec
 | Option | Meaning |
 | --- | --- |
 | `-D DIR` | Device repository. Remembered after the first use. |
-| `--os VERSION` | OS profile for this run: `17`, `26`, `27`, `macos-27` or a `profiles/os` directory name. Default `board.os_profile`. |
+| `--os VERSION` | `17`, `26` and `27` select iPadOS. Use `macos-27` for macOS or a full profile name from the core `profiles/os/` or device `os-profiles/` directory. Defaults to `board.os_profile`. |
 | `--out DIR` | Output root. Default `out/` in this repository. |
 | `-j N` | Parallel jobs. Default is `JOBS` or the CPU count. |
 | `--target DEBUG\|RELEASE` | EDK II build target. Default `DEBUG`. |
@@ -289,7 +289,7 @@ The kernel step:
 2. Runs `prepare-xnu-source.py` to restore omitted DriverKit headers.
 3. Runs one XNU pass for the compile records when `startup.o.json` is absent. The pass may stop at the link.
 4. Runs selected component recipes and auxiliary `[kernel] archives` commands. `component:<ID>` entries place component recipes at explicit positions; dependencies run first.
-5. Builds XNU for the selected profile (`arm64` iPadOS 17, `arm64e` iPadOS 26/27, or `arm64e` macOS 27.3) using the default 16 KiB CPU + 4 KiB GPU hybrid page tables (`CONFIG_XNU_ARM64_16K_PAGES=y`) or the optional 4 KiB CPU mode (`CONFIG_XNU_ARM64_16K_PAGES=n`), and links the archives. See [Page tables](/porting/page-tables).
+5. Builds XNU for the selected architecture (`arm64` for iPadOS 17, `arm64e` for iPadOS 26/27, iOS 27 and macOS 27.3) and links the archives. The resolved `CONFIG_XNU_ARM64_16K_PAGES` selects 16 KiB (`y`) or 4 KiB (`n`) CPU pages.
 6. Prelinks the native kernel against the original kernelcache with `kits/XnuPrelink`. A rebuild replaces the earlier candidate.
 
 The kernelcache comes from the IPSW unless `--kernelcache` supplies one. The LZFSE payload of the `KernelCache` IM4P is decoded with macOS `compression_tool` (`lzfse` on Linux), the arm64 slice is selected, and the result is checked against `[kernel.prelink] kernelcache_sha256`.

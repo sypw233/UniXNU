@@ -31,9 +31,9 @@ before selecting drivers. Match hardware revision, firmware protocol and OS ABI.
 
 | Location | Contents to select or implement |
 | --- | --- |
-| `UniXNU/profiles/arch/arm64` | Common ARM64 build configuration and patches |
+| `UniXNU/profiles/arch/arm64` or `UniXNU/profiles/arch/arm64e` | Common ARM64 build configuration and patches |
 | `UniXNU-<soc>-common` | SoC resources, DTSI, platform operations and patches |
-| `UniXNU/profiles/os/<profile>` | XNU/IPSW revisions, ABI, prelink and OS patches |
+| `UniXNU/profiles/os/<profile>` or `<device>/os-profiles/<profile>` | XNU/IPSW revisions, ABI, prelink and OS patches |
 | `UniXNU-<device>` | Board wiring, component selection, firmware and partition policy |
 | Component repository | Reusable driver, library, loader or tool |
 | `uefi-<device>` | Firmware platform and peripheral initialization |

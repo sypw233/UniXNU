@@ -2,10 +2,9 @@
 
 **Applies to supported devices only.** Use this method only on a device that
 meets every [requirement](#requirements) and appears in
-[supported devices](#supported-devices). Other devices use an arm64 profile
-(iOS 16 or iPadOS 17, for example `ipados-17.7.11-21H461`) and the regular
-[porting steps](/porting/steps). The two arm64 targets share the arm64 patch
-series in `profiles/arch/arm64`.
+[supported devices](#supported-devices). The bundled arm64 alternative
+is `ipados-17.7.11-21H461`. It uses `profiles/arch/arm64` and the regular
+[porting steps](/porting/steps).
 
 arm64e needs native PAC hardware: a CPU that implements pointer
 authentication and a hypervisor that leaves it usable, as the
@@ -46,6 +45,7 @@ Record the result of each check in the device `porting.toml`.
 | Location | Contents |
 | --- | --- |
 | `profiles/arch/arm64e` | arm64e build configuration, PAC key management, and XNU patch series |
+| `profiles/os/ios-27.0.1-24A446` | iOS 27.0.1 IPSW and ABI for D17AP (`iPhone14,5`) |
 | `profiles/os/ipados-26.5.2-23F84` | iPadOS 26.5.2 arm64e transition profile and IPSW pins |
 | `profiles/os/ipados-27.0.1-24A446` | XNU `12377.121.6` with Darwin 26 calls, iPadOS 27.0.1 IPSW pins, prelink roots, and OS patches |
 | `profiles/os/macos-27.3-26C5035r` | The same XNU built for macOS 27.3 user space, IPSW pins, prelink roots, and OS patches. See [macOS profile](/porting/macos) |

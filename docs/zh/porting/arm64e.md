@@ -1,7 +1,7 @@
 # arm64e OS 配置
 
 **仅适用于受支持的设备。** 只有满足全部[要求](#requirements)并列入[受支持设备](#supported-devices)的设备才能使用本方法。
-其他设备使用 arm64 配置（iOS 16 或 iPadOS 17，例如 `ipados-17.7.11-21H461`）和常规[移植步骤](/zh/porting/steps)。两个 arm64 目标共用 `profiles/arch/arm64` 中的 arm64 补丁系列。
+仓库自带的 arm64 配置为 `ipados-17.7.11-21H461`，使用 `profiles/arch/arm64` 中的补丁系列，按常规[移植步骤](/zh/porting/steps)操作。
 
 arm64e 需要原生 PAC 硬件：CPU 实现指针认证，且虚拟机监控程序不阻止使用，见下面的[要求](#requirements)。
 没有 PAC 的设备继续使用 arm64：iOS 与 iPadOS 18 是最后支持 arm64 的版本，iOS 与 iPadOS 27 只提供 arm64e。
@@ -19,7 +19,7 @@ arm64e 配置以指针认证（PAC）编译 XNU，并链接目标 kernelcache �
 | XNU 运行在 EL1，并能写五组密钥寄存器 | 在 EL1 写 `APIAKey`、`APIBKey`、`APDAKey`、`APDBKey`、`APGAKey` 不产生陷入 |
 | PAC 指令在 EL1 和 EL0 不陷入 | 每个核上 `PACIA` 改变指针，`AUTIA` 还原指针 |
 | 已有 SoC 支持 | SoC 仓库列在 [SoC 支持](/zh/porting/soc-support) 中 |
-| 原生 4 KiB 一级翻译 | 与 arm64 配置相同，见[4 KiB 页](/zh/xnu/four-k-page-tables) |
+| 页表 | 16 KiB CPU 页（`CONFIG_XNU_ARM64_16K_PAGES=y`，需支持 `ID_AA64MMFR0_EL1.TGran16`）或 4 KiB CPU 页（`n`），GPU 页为 4 KiB。见[页表](/zh/porting/page-tables)和 [4 KiB 页](/zh/xnu/four-k-page-tables) |
 
 清除 `HCR_EL2.APK` 或 `HCR_EL2.API` 的虚拟机监控程序会使这些访问陷入。
 每项检查结果记录在设备的 `porting.toml` 中。
@@ -36,6 +36,8 @@ arm64e 配置以指针认证（PAC）编译 XNU，并链接目标 kernelcache �
 | 位置 | 内容 |
 | --- | --- |
 | `profiles/arch/arm64e` | arm64e 编译配置、PAC 密钥管理和 XNU 补丁系列 |
+| `profiles/os/ios-27.0.1-24A446` | iOS 27.0.1 的 D17AP（`iPhone14,5`）IPSW 和 ABI |
+| `profiles/os/ipados-26.5.2-23F84` | iPadOS 26.5.2 arm64e 过渡配置和 IPSW 固定版本 |
 | `profiles/os/ipados-27.0.1-24A446` | XNU `12377.121.6` 加 Darwin 26 调用、iPadOS 27.0.1 IPSW 固定版本、预链接根组件和 OS 补丁 |
 | `profiles/os/macos-27.3-26C5035r` | 为 macOS 用户空间构建的同一 XNU、macOS 27.3 IPSW 固定版本、预链接根组件和 OS 补丁。见 [macOS 配置](/zh/porting/macos) |
 

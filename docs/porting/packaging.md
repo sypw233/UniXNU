@@ -2,22 +2,23 @@
 
 **Mandatory for every device repository.** A device repository carries
 `scripts/package.sh`, which produces the boot image and the payload of the
-device from a clean checkout in one command. Every device repository holds the
-same script text. A board changes `board.toml`, never the script.
+device from a clean checkout in one command. Keep board-specific values
+in `board.toml`.
 
 ## Rules
 
 1. **One command.** `scripts/package.sh` runs the fixed steps below and writes
    the outputs and a manifest. It stops at the first failing step and names it.
-2. **Configuration comes from TOML.** The script and `unixnu release` contain no
-   device name, path, size, kernel argument or version. The values are read from
-   `board.toml` (and the profiles and feeds it selects). A value that is missing
-   is added to `board.toml` first.
-3. **The script is fixed.** `templates/package.sh` in the UniXNU repository is the
-   only source. A device repository copies it unchanged. The one board value it
-   reads itself is `[package] unixnu`, the path of the UniXNU checkout.
+2. **Configuration comes from TOML.** Keep device names, paths, sizes and
+   kernel arguments in `board.toml` and the profiles and feeds it selects.
+   The wrapper resolves OS aliases and default page sizes.
+3. **Use the canonical script.** Copy `templates/package.sh` from UniXNU. It reads
+   `[package] unixnu`, `[board] os_profile` and `[arch] page_size` and checks
+   the defconfig settings when selecting a 4 KiB variant. The copy in
+   `examples/device/` also supplies a default platform seed and can run
+   `extract-files.py` without a vendor directory.
 4. **The build target is a parameter.** One branch serves every OS profile.
-   `--os 17|27|macos-27|PROFILE` selects the profile for the run. The values that differ
+   `--os 17|26|27|macos-27|PROFILE` selects the profile for the run. The values that differ
    per profile sit in `board.toml` under `[os_overrides."<profile>"]`; there is no
    branch and no second copy of a driver, patch or optimization per target.
 5. **Sources are pinned.** `deps` fetches only the revisions that `feeds.toml`,
@@ -39,37 +40,34 @@ same script text. A board changes `board.toml`, never the script.
 ## Interface
 
 ```sh
-scripts/package.sh [--os 17|27|macos-27|PROFILE] [--no-deps] [--check] [unixnu options]
+scripts/package.sh [--os 17|26|27|macos-27|PROFILE] [--no-deps] [--check] [unixnu options]
 ```
 
 | Option | Meaning |
 | --- | --- |
-| `--os` | OS profile for this run. Defaults to `[board] os_profile` |
+| `--os` | Defaults to `[board] os_profile`. The wrapper also accepts `macos` for `macos-27` |
+| `--page-size` | CPU pages. iPadOS 17 and 26 require `4k`. iPadOS 27 and macOS 27 default to `16k`. Other profiles use `[arch] page_size`. Switching a 16 KiB default to `4k` requires a matching `*_4k_defconfig` |
+| `--gpu-backend` | `native` (wrapper default) or `m2v` for runtime GPU addon builds |
+| `--dry-run` | Print the resolved paths and release command without invoking the build driver |
 | `--no-deps` | Skips the `deps` step, for a machine whose sources are fetched and pinned |
 | `--check` | Runs `deps`, `preflight` and `patches`, prints the patch list and stops before any build |
 
-Any other `unixnu` option (`--uefi`, `--kernelcache`, `--dtb`, `--out`, `-j`) is passed on.
-Local inputs that are not in a repository come from `unixnu.local.toml`.
+The wrapper passes release options such as `--uefi`, `--kernelcache`, `--out` and `-j` to `unixnu release`. Local settings can also come from `unixnu.local.toml`. For the boot image DTB, set `[bootimg] dtb` or `UNIXNU_DTB`. The `--dtb` option belongs to `unixnu bootimg`.
 The platform seed (`--unique-chip-id HEX` or `UNIXNU_UNIQUE_CHIP_ID`) and the firmware checkout (`--uefi DIR` or `UNIXNU_UEFI`) are not stored in any repository; the firmware step passes `UNIXNU_UEFI` to the board's preflight scripts.
 
 ## On GitHub
 
-The device repository carries `.github/workflows/package.yml`. It runs
-`scripts/package.sh` on a macOS runner, with the UniXNU and device UEFI
-checkouts beside the device repository, and offers `boot.img`, `payload.img`,
-`kernel.macho` and `package.manifest.json` as the run's artifacts.
+The workflow in `examples/device/.github/workflows/package.yml` runs on macOS.
+Replace `REPLACE/uefi-example` and the example output paths for your device.
+The workflow checks out UniXNU, NativeMetal and the device UEFI beside the
+device repository, installs the host tools and runs `scripts/package.sh`
+with `--skip-extract`. Configure the board's firmware inputs and extraction
+step before relying on a vendor archive.
 
-The run installs its tools itself (Homebrew dtc, llvm, lld, cmake, mtools and
-the ipsw tap for the AEA keys) and asserts them before the build. The board
-names the official firmware archive in board.toml `[firmware.image]`; the run
-downloads it with concurrent HTTP ranges, keeps only the named inputs, deletes
-the archive and generates the binary modules the firmware volume builds from.
-
-Run it in a fork of the device repository:
-
-1. Fork the device repository and set its secret `UNIXNU_UNIQUE_CHIP_ID` to the
-   platform seed of the device (8 hex digits). The seed is in no repository and
-   the images bake it, so they serve that device alone.
+1. Fork the device repository. The example workflow uses the `unique_chip_id`
+   input, then the `UNIXNU_UNIQUE_CHIP_ID` secret, then the public fallback
+   `00000001`. For local builds with `templates/package.sh`, provide a seed
+   when `[payload.adt] unique_chip_id = "required"`.
 2. Actions, package, Run workflow, and pick the OS profile.
 3. Download the artifacts, then delete the run (`gh run delete`). The artifacts
    are boot images of one device and are not kept.
@@ -84,9 +82,11 @@ unixnu = "../UniXNU"
 "ipados-27.0.1-24A446" = "<device>_ipados27_defconfig"
 "macos-27.3-26C5035r" = "<device>_macos_defconfig"
 
+[os_overrides."ipados-17.7.11-21H461"]
+remove = ["payload.runtime.appsync"]
+
 [os_overrides."ipados-17.7.11-21H461".kernel]
-archives = [ ... ]
-remove = [ ... ]
+defconfig = "<device>_ipados17_defconfig"
 ```
 
 | Key | Meaning |
@@ -114,7 +114,7 @@ of the kernel command line.
 ## Verification
 
 `verify` fails when an output is missing or differs from the manifest, when the kernel
-command line reaches 1000 bytes, or when `boot.img` exceeds `boot_partition_bytes`.
+command line exceeds 1000 bytes, or when `boot.img` exceeds `boot_partition_bytes`.
 Booting the artifacts is a separate step with its own record.
 
 ## Adoption
@@ -165,14 +165,16 @@ at `out/<device>/<os_profile>/<config>/runtime/data.dbr` for every later
 build of that installation. Its content identity, not just its UUID, identifies
 the persistent Data store. Regenerating it cannot preserve an older installation.
 
-The package workflow restores this seed from an installation cache, or accepts
-an original seed URL with a required SHA-256. A missing cache stops the build
-unless `init_data` is explicitly selected. The workflow uploads a separate seed
-backup with one-day retention. Download and retain it: Actions caches are not a
-permanent backup. The current device's seed is not supplied by either firmware
-archive. The macOS profile uses the same
-runtime table with `target = "macos27"`. Its seed is made as root with the
-command the build prints, not with `--init-data`; see [macOS profile](/porting/macos#data-seed).
+The example Actions workflow for iPadOS 27 and macOS restores a cached
+seed or accepts the original seed over HTTPS with its SHA-256. Its `init_data`
+input defaults to `true`. For an existing installation, disable it so a cache
+miss without an original seed stops the build. Save the separate one-day
+seed artifact. Firmware archives do not contain your original seed.
+
+With `target = "macos27"` and `data_seed_tool` configured, `--init-data` can
+run the seed tool as root or via noninteractive `sudo` during a kernel build
+that prepares runtime inputs. Otherwise, follow the printed command in the
+[macOS profile guide](/porting/macos#data-seed).
 
 `--gpu-addon FILE` and its matching `--owner-trust-cache FILE` remain available
 for reproducing an existing image. Omit both to compile the addon and generate

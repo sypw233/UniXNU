@@ -9,6 +9,7 @@ UniXNU/
   unixnu
   scripts/unixnu/
   profiles/arch/arm64/
+  profiles/arch/arm64e/
   profiles/os/
   drivers/
   kits/

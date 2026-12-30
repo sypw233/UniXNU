@@ -149,9 +149,9 @@ include_dirs = ["soc:dts"]
 
 The resolver reads these layers in order:
 
-1. `UniXNU/profiles/arch/arm64/profile.toml`
+1. `UniXNU/profiles/arch/<arch>/profile.toml` with `arch` from `[os]` (`arm64` by default, or `arm64e`)
 2. The selected SoC repository's `soc.toml`
-3. `UniXNU/profiles/os/<os_profile>/profile.toml`
+3. `UniXNU/profiles/os/<os_profile>/profile.toml` or, if the core directory is absent, `<device>/os-profiles/<os_profile>/profile.toml`
 4. Device `board.toml`
 
 Tables merge by key. Ordinary arrays replace the inherited array. Component
@@ -185,7 +185,7 @@ kit = "<kit>"
 | `name` | Device name in the output path |
 | `soc` | SoC identifier for reports and scripts |
 | `soc_source` | Pinned source of kind `soc` in `feeds.toml` |
-| `os_profile` | Directory name under `UniXNU/profiles/os/` |
+| `os_profile` | Directory name under `UniXNU/profiles/os/` or the device’s `os-profiles/` |
 | `description` | Human readable description |
 | `kit` | Folder name of the device package under `kits/` |
 | `example` | Marks a sample repository. `build` and `bootimg` refuse it |
